@@ -9291,7 +9291,7 @@ if (typeof module !== "undefined") {
   let purchaseSearch = "";
   let purchaseDate = "";
   let purchaseDateTo = "";
-  let purchaseShowAll = false;
+  let purchaseShowAll = true; // ค่าเริ่มต้น: แสดงทุกวัน
   // สถานะชำระเงินที่ติ๊กกรองไว้ในประวัติรับสินค้าเข้า (ไม่ติ๊กเลย = แสดงทั้งหมด)
   const PURCHASE_PAY_STATUSES = ["ค้างชำระ", "ชำระบางส่วน", "ชำระแล้ว"];
   const purchasePaymentFilter = new Set();
