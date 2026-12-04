@@ -631,6 +631,21 @@ function createDB(storageKey) {
     }
   }
 
+  // ---- เครื่องหลัก (มีได้เครื่องเดียว) เก็บในข้อมูลร้านบนคลาวด์ ทุกเครื่องเห็นตรงกัน
+  function getMainDevice() {
+    return store.mainDevice && store.mainDevice.id ? store.mainDevice : null;
+  }
+  function setMainDevice(dev) {
+    store.mainDevice = dev && dev.id ? { id: dev.id, name: dev.name || "", since: new Date().toISOString() } : null;
+    save();
+  }
+  // อ่านค่าเครื่องหลักล่าสุดจากคลาวด์ตรงๆ (กันข้อมูลในเครื่องเก่า)
+  async function fetchCloudMainDevice() {
+    if (!__supabaseClient__) return getMainDevice();
+    const { data, error } = await __supabaseClient__.from(CLOUD_TABLE).select("main:data->mainDevice").eq("id", STORAGE_KEY).maybeSingle();
+    if (error) throw error;
+    return data && data.main && data.main.id ? data.main : null;
+  }
   // อัปโหลดรายการที่ยังค้างอยู่ขึ้นคลาวด์ทันที (ใช้ก่อนถูกเด้งออก/ออกจากระบบ กันรายการล่าสุดหาย)
   async function flushPendingCloud() {
     if (!__supabaseClient__ || !cloudBootstrapped) return;
@@ -2975,7 +2990,7 @@ function createDB(storageKey) {
     salesSummary, cogsSummary, expensesSummary, shippingSummary, bestSellers, lowStockList,
     arAging, apAging, getCustomerCashPendingTotal, getCustomerTotalDue, getCustomerDueBreakdown,
     exportBackup, exportBackupCsv, exportBackupPages, importBackup, resetAll,
-    pullFromCloud, pushToCloud, setCloudSyncListener, getCloudStatus, setStaleListener, checkCloudFreshness, flushPendingCloud,
+    pullFromCloud, pushToCloud, setCloudSyncListener, getCloudStatus, setStaleListener, checkCloudFreshness, flushPendingCloud, getMainDevice, setMainDevice, fetchCloudMainDevice,
   };
 }
 
@@ -13661,7 +13676,6 @@ if (typeof module !== "undefined") {
   // เครื่องหลักสั่ง "เด้งออก" เครื่องอื่นได้: เครื่องนั้นจะอัปโหลดรายการที่ค้างขึ้นคลาวด์ก่อน แล้วออกจากระบบ
   const DEVICE_ID_KEY = "siricharoen_device_id_v1";
   const DEVICE_NAME_KEY = "siricharoen_device_name_v1";
-  const DEVICE_MAIN_KEY = "siricharoen_main_device_v1";
   const presence = { channel: null, online: [], seen: {}, lastActive: Date.now(), since: Date.now(), kicked: false };
   function lsGet(k) {
     try {
@@ -13685,7 +13699,10 @@ if (typeof module !== "undefined") {
     return id;
   }
   const myDeviceName = () => lsGet(DEVICE_NAME_KEY) || "เครื่องไม่มีชื่อ";
-  const iAmMain = () => lsGet(DEVICE_MAIN_KEY) === "1";
+  const iAmMain = () => {
+    const m = DB.getMainDevice();
+    return !!m && m.id === myDeviceId();
+  };
   function presencePayload() {
     const tab = TABS.find((x) => x.key === currentTab);
     return { id: myDeviceId(), name: myDeviceName(), isMain: iAmMain(), page: tab ? tab.label : "", lastActive: presence.lastActive, since: presence.since };
@@ -13732,7 +13749,7 @@ if (typeof module !== "undefined") {
                     class: "btn btn-sm btn-danger",
                     onClick: () => {
                       if (!global.confirm(`เด้งเครื่อง "${d.name}" ออกจากโปรแกรม?\nเครื่องนั้นจะบันทึกรายการที่ค้างขึ้นคลาวด์ก่อน แล้วออกจากระบบ ต้องเข้าสู่ระบบใหม่ถึงจะใช้ได้`)) return;
-                      presence.channel.send({ type: "broadcast", event: "kick", payload: { target: d.id, by: myDeviceName() } });
+                      presence.channel.send({ type: "broadcast", event: "kick", payload: { target: d.id, by: myDeviceName(), from: myDeviceId() } });
                     },
                   },
                   "เด้งออก"
@@ -13753,25 +13770,56 @@ if (typeof module !== "undefined") {
         )
       );
       const renameBtn = el("button", { class: "btn btn-sm", onClick: () => askDeviceName(render) }, "เปลี่ยนชื่อเครื่องนี้");
-      const mainBtn = el(
-        "button",
-        {
-          class: "btn btn-sm",
-          onClick: () => {
-            if (iAmMain()) {
-              if (!global.confirm("ยกเลิกการเป็นเครื่องหลักของเครื่องนี้?")) return;
-              lsSet(DEVICE_MAIN_KEY, null);
-            } else {
-              if (!global.confirm("ตั้งเครื่องนี้เป็นเครื่องหลัก? เครื่องหลักจะเด้งเครื่องอื่นออกจากโปรแกรมได้")) return;
-              lsSet(DEVICE_MAIN_KEY, "1");
-            }
-            presenceTrack();
-            render();
+      // เครื่องหลักมีได้เครื่องเดียว: ตั้งได้เมื่อยังไม่มีเครื่องหลัก / ยกเลิกได้เฉพาะที่เครื่องหลักเอง
+      const main = DB.getMainDevice();
+      let mainBtn = null;
+      if (iAmMain()) {
+        mainBtn = el(
+          "button",
+          {
+            class: "btn btn-sm",
+            onClick: () => {
+              if (!global.confirm("ยกเลิกการเป็นเครื่องหลักของเครื่องนี้? หลังยกเลิก เครื่องอื่นจะตั้งตัวเองเป็นเครื่องหลักได้")) return;
+              DB.setMainDevice(null);
+              presenceTrack();
+              render();
+            },
           },
-        },
-        iAmMain() ? "ยกเลิกเครื่องหลัก" : "ตั้งเป็นเครื่องหลัก"
-      );
-      body.appendChild(el("div", { class: "modal-actions", style: { marginTop: "12px" } }, renameBtn, mainBtn));
+          "ยกเลิกเครื่องหลัก"
+        );
+      } else if (!main) {
+        mainBtn = el(
+          "button",
+          {
+            class: "btn btn-sm",
+            onClick: async () => {
+              let cloudMain = null;
+              try {
+                cloudMain = await DB.fetchCloudMainDevice();
+              } catch (e) {
+                global.alert("เช็คกับคลาวด์ไม่สำเร็จ กรุณาลองใหม่");
+                return;
+              }
+              if (cloudMain && cloudMain.id !== myDeviceId()) {
+                global.alert(`ตอนนี้มีเครื่องหลักอยู่แล้ว (${cloudMain.name || "-"}) ต้องไปกดยกเลิกที่เครื่องนั้นก่อน\nกด OK แล้วระบบจะโหลดข้อมูลล่าสุดให้`);
+                global.location.reload();
+                return;
+              }
+              if (!global.confirm("ตั้งเครื่องนี้เป็นเครื่องหลัก? เครื่องหลักจะเด้งเครื่องอื่นออกจากโปรแกรมได้ และมีได้เครื่องเดียว")) return;
+              DB.setMainDevice({ id: myDeviceId(), name: myDeviceName() });
+              presenceTrack();
+              render();
+            },
+          },
+          "ตั้งเป็นเครื่องหลัก"
+        );
+      }
+      const mainInfo = el("div", {
+        text: main ? `เครื่องหลักตอนนี้: ${main.name || "-"}${iAmMain() ? " (เครื่องนี้)" : " · เปลี่ยนได้โดยกดยกเลิกที่เครื่องนั้นก่อน"}` : "ยังไม่มีเครื่องหลัก",
+        style: { fontSize: "12px", color: "#777", marginTop: "10px" },
+      });
+      body.appendChild(mainInfo);
+      body.appendChild(el("div", { class: "modal-actions", style: { marginTop: "8px" } }, renameBtn, mainBtn));
     }
     render();
     presence.rerenderModal = render;
@@ -13791,6 +13839,7 @@ if (typeof module !== "undefined") {
             return;
           }
           lsSet(DEVICE_NAME_KEY, v);
+          if (iAmMain()) DB.setMainDevice({ id: myDeviceId(), name: v });
           presenceTrack();
           closeModal();
           if (after) openOnlineDevicesModal();
@@ -13844,8 +13893,16 @@ if (typeof module !== "undefined") {
       updateOnlineBadge();
       if (presence.rerenderModal && !modalOverlay.classList.contains("hidden") && modalTitleEl.textContent === "เครื่องที่เปิดโปรแกรมอยู่") presence.rerenderModal();
     });
-    ch.on("broadcast", { event: "kick" }, ({ payload }) => {
-      if (payload && payload.target === me) onKicked(payload.by);
+    ch.on("broadcast", { event: "kick" }, async ({ payload }) => {
+      if (!payload || payload.target !== me) return;
+      // รับคำสั่งเฉพาะจากเครื่องหลักตัวจริง (เช็คกับคลาวด์ล่าสุด)
+      let main = null;
+      try {
+        main = await DB.fetchCloudMainDevice();
+      } catch (e) {
+        main = DB.getMainDevice();
+      }
+      if (main && main.id === payload.from) onKicked(payload.by);
     });
     ch.subscribe((status) => {
       if (status === "SUBSCRIBED") presenceTrack();
