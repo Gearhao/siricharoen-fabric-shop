@@ -631,6 +631,15 @@ function createDB(storageKey) {
     }
   }
 
+  // อัปโหลดรายการที่ยังค้างอยู่ขึ้นคลาวด์ทันที (ใช้ก่อนถูกเด้งออก/ออกจากระบบ กันรายการล่าสุดหาย)
+  async function flushPendingCloud() {
+    if (!__supabaseClient__ || !cloudBootstrapped) return;
+    if (cloudPushTimer) {
+      clearTimeout(cloudPushTimer);
+      cloudPushTimer = null;
+    }
+    if (hasUnsavedLocalChange) await pushToCloud();
+  }
   // เช็คว่าข้อมูลที่จะดึงจากคลาวด์มาทับเครื่องนี้ดู "หายไปผิดปกติ" หรือไม่ เทียบกับข้อมูลที่เครื่องนี้มีอยู่แล้ว
   // ป้องกันกรณีคลาวด์มีข้อมูลว่าง/น้อยผิดปกติ (เช่น มีแท็บเก่าที่เปิดค้างไว้ดันข้อมูลว่าง/เก่าทับ, อัปโหลดข้อมูลตัวอย่างทับของจริงไปโดยไม่ตั้งใจ) ไม่ให้มาทับข้อมูลจริงในเครื่อง
   // เช็คครอบคลุมทุกตารางสำคัญ (ไม่ใช่แค่ลูกค้า/ซัพพลายเออร์) เพราะข้อมูลอาจหายเฉพาะบางตาราง เช่น บิลขาย/ผ้า โดยที่ลูกค้ายังอยู่ครบ
@@ -2966,7 +2975,7 @@ function createDB(storageKey) {
     salesSummary, cogsSummary, expensesSummary, shippingSummary, bestSellers, lowStockList,
     arAging, apAging, getCustomerCashPendingTotal, getCustomerTotalDue, getCustomerDueBreakdown,
     exportBackup, exportBackupCsv, exportBackupPages, importBackup, resetAll,
-    pullFromCloud, pushToCloud, setCloudSyncListener, getCloudStatus, setStaleListener, checkCloudFreshness,
+    pullFromCloud, pushToCloud, setCloudSyncListener, getCloudStatus, setStaleListener, checkCloudFreshness, flushPendingCloud,
   };
 }
 
@@ -3849,6 +3858,9 @@ if (typeof module !== "undefined") {
     const badge = VAT_ENABLED ? el("span", { class: "badge", text: "รุ่นมี VAT (7%)" }) : null;
     const cloudBadge = el("span", { class: "badge", text: "คลาวด์: ..." });
     refs.cloudBadge = cloudBadge;
+    // ป้ายจำนวนเครื่องที่เปิดโปรแกรมอยู่ (กดดูรายชื่อ)
+    const onlineBadge = el("span", { class: "badge", text: "", style: { cursor: "pointer", display: "none" }, title: "ดูเครื่องที่เปิดโปรแกรมอยู่", onClick: () => openOnlineDevicesModal() });
+    refs.onlineBadge = onlineBadge;
 
     // แท็บ "บัญชี" กับ "รายงาน" ย้ายไปอยู่แถบบนสุด (ก่อนปุ่มตั้งค่าร้าน) แทนที่จะอยู่ในแถบเมนูหลัก
     // เพื่อลดความแน่นของแถบเมนู (จาก 11 เหลือ 9 ปุ่ม) ยังคงสลับหน้า/โชว์ขีดใต้บอกว่ากำลังอยู่หน้าไหนเหมือนเดิม
@@ -3908,7 +3920,7 @@ if (typeof module !== "undefined") {
     const header = el(
       "header",
       { class: "app-header" },
-      el("div", { class: "shop-title" }, shopTitleH1, badge, cloudBadge),
+      el("div", { class: "shop-title" }, shopTitleH1, badge, cloudBadge, onlineBadge),
       el(
         "div",
         { class: "header-actions" },
@@ -13637,6 +13649,223 @@ if (typeof module !== "undefined") {
       runBulkImportFabrics();
     }
     global.setInterval(updateCloudBadge, 2000);
+    try {
+      startPresence();
+    } catch (e) {
+      console.error("เริ่มระบบเครื่องออนไลน์ไม่สำเร็จ", e);
+    }
+  }
+
+  // =================================================================== เครื่องที่ออนไลน์ (Supabase Realtime Presence)
+  // แต่ละเครื่องประกาศตัวว่าเปิดโปรแกรมอยู่ (ชื่อเครื่อง/หน้าที่เปิด/ใช้งานล่าสุด) ไม่เขียนลงข้อมูลร้าน
+  // เครื่องหลักสั่ง "เด้งออก" เครื่องอื่นได้: เครื่องนั้นจะอัปโหลดรายการที่ค้างขึ้นคลาวด์ก่อน แล้วออกจากระบบ
+  const DEVICE_ID_KEY = "siricharoen_device_id_v1";
+  const DEVICE_NAME_KEY = "siricharoen_device_name_v1";
+  const DEVICE_MAIN_KEY = "siricharoen_main_device_v1";
+  const presence = { channel: null, online: [], seen: {}, lastActive: Date.now(), since: Date.now(), kicked: false };
+  function lsGet(k) {
+    try {
+      return global.localStorage.getItem(k);
+    } catch (e) {
+      return null;
+    }
+  }
+  function lsSet(k, v) {
+    try {
+      if (v === null) global.localStorage.removeItem(k);
+      else global.localStorage.setItem(k, v);
+    } catch (e) {}
+  }
+  function myDeviceId() {
+    let id = lsGet(DEVICE_ID_KEY);
+    if (!id) {
+      id = "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      lsSet(DEVICE_ID_KEY, id);
+    }
+    return id;
+  }
+  const myDeviceName = () => lsGet(DEVICE_NAME_KEY) || "เครื่องไม่มีชื่อ";
+  const iAmMain = () => lsGet(DEVICE_MAIN_KEY) === "1";
+  function presencePayload() {
+    const tab = TABS.find((x) => x.key === currentTab);
+    return { id: myDeviceId(), name: myDeviceName(), isMain: iAmMain(), page: tab ? tab.label : "", lastActive: presence.lastActive, since: presence.since };
+  }
+  function presenceTrack() {
+    if (presence.channel && !presence.kicked) presence.channel.track(presencePayload()).catch(() => {});
+  }
+  function agoText(ms) {
+    const m = Math.floor((Date.now() - ms) / 60000);
+    if (m < 1) return "ใช้งานอยู่";
+    if (m < 60) return `ไม่ได้ใช้ ${m} นาที`;
+    return `ไม่ได้ใช้ ${Math.floor(m / 60)} ชม.`;
+  }
+  function updateOnlineBadge() {
+    const b = refs.onlineBadge;
+    if (!b) return;
+    const n = presence.online.length;
+    b.style.display = presence.channel ? "" : "none";
+    b.textContent = `ออนไลน์ ${n} เครื่อง`;
+  }
+  function openOnlineDevicesModal() {
+    const me = myDeviceId();
+    const body = el("div", {});
+    function render() {
+      clear(body);
+      const onlineIds = new Set(presence.online.map((d) => d.id));
+      const list = presence.online.slice().sort((a, b) => (a.id === me ? -1 : b.id === me ? 1 : (a.name || "").localeCompare(b.name || "", "th")));
+      list.forEach((d) => {
+        const isMe = d.id === me;
+        body.appendChild(
+          el(
+            "div",
+            { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", padding: "8px 0", borderBottom: "1px solid #eee" } },
+            el(
+              "div",
+              {},
+              el("div", { style: { fontWeight: "600" } }, "🟢 ", d.name || "เครื่องไม่มีชื่อ", isMe ? " (เครื่องนี้)" : "", d.isMain ? " ★ เครื่องหลัก" : ""),
+              el("div", { text: `อยู่หน้า${d.page || "-"} · ${agoText(d.lastActive || Date.now())}`, style: { fontSize: "12px", color: "#777" } })
+            ),
+            !isMe && iAmMain()
+              ? el(
+                  "button",
+                  {
+                    class: "btn btn-sm btn-danger",
+                    onClick: () => {
+                      if (!global.confirm(`เด้งเครื่อง "${d.name}" ออกจากโปรแกรม?\nเครื่องนั้นจะบันทึกรายการที่ค้างขึ้นคลาวด์ก่อน แล้วออกจากระบบ ต้องเข้าสู่ระบบใหม่ถึงจะใช้ได้`)) return;
+                      presence.channel.send({ type: "broadcast", event: "kick", payload: { target: d.id, by: myDeviceName() } });
+                    },
+                  },
+                  "เด้งออก"
+                )
+              : null
+          )
+        );
+      });
+      const offline = Object.values(presence.seen).filter((d) => !onlineIds.has(d.id));
+      offline.forEach((d) =>
+        body.appendChild(
+          el(
+            "div",
+            { style: { padding: "8px 0", borderBottom: "1px solid #eee", color: "#999" } },
+            el("div", {}, "⚪ ", d.name || "เครื่องไม่มีชื่อ", " · ออฟไลน์"),
+            el("div", { text: `เห็นล่าสุด ${new Date(d.offAt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}`, style: { fontSize: "12px" } })
+          )
+        )
+      );
+      const renameBtn = el("button", { class: "btn btn-sm", onClick: () => askDeviceName(render) }, "เปลี่ยนชื่อเครื่องนี้");
+      const mainBtn = el(
+        "button",
+        {
+          class: "btn btn-sm",
+          onClick: () => {
+            if (iAmMain()) {
+              if (!global.confirm("ยกเลิกการเป็นเครื่องหลักของเครื่องนี้?")) return;
+              lsSet(DEVICE_MAIN_KEY, null);
+            } else {
+              if (!global.confirm("ตั้งเครื่องนี้เป็นเครื่องหลัก? เครื่องหลักจะเด้งเครื่องอื่นออกจากโปรแกรมได้")) return;
+              lsSet(DEVICE_MAIN_KEY, "1");
+            }
+            presenceTrack();
+            render();
+          },
+        },
+        iAmMain() ? "ยกเลิกเครื่องหลัก" : "ตั้งเป็นเครื่องหลัก"
+      );
+      body.appendChild(el("div", { class: "modal-actions", style: { marginTop: "12px" } }, renameBtn, mainBtn));
+    }
+    render();
+    presence.rerenderModal = render;
+    openModal("เครื่องที่เปิดโปรแกรมอยู่", body);
+  }
+  function askDeviceName(after) {
+    const input = textInput(lsGet(DEVICE_NAME_KEY) || "");
+    input.setAttribute("placeholder", "เช่น หน้าร้าน, เครื่องบัญชี, มือถือเฮีย");
+    const save = el(
+      "button",
+      {
+        class: "btn btn-primary",
+        onClick: () => {
+          const v = input.value.trim();
+          if (!v) {
+            global.alert("กรุณาใส่ชื่อเครื่อง");
+            return;
+          }
+          lsSet(DEVICE_NAME_KEY, v);
+          presenceTrack();
+          closeModal();
+          if (after) openOnlineDevicesModal();
+        },
+      },
+      "บันทึก"
+    );
+    openModal("ตั้งชื่อเครื่องนี้", el("div", {}, el("p", { text: "ชื่อนี้จะโชว์ให้เครื่องอื่นเห็นว่าเครื่องนี้เปิดโปรแกรมอยู่", style: { color: "#777", fontSize: "13px" } }), formField("ชื่อเครื่อง", input), el("div", { class: "modal-actions" }, save)));
+    setTimeout(() => input.focus(), 50);
+  }
+  async function onKicked(by) {
+    if (presence.kicked) return;
+    presence.kicked = true;
+    const overlay = el(
+      "div",
+      { style: { position: "fixed", inset: "0", background: "rgba(22,50,79,.92)", color: "#fff", zIndex: "99999", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", padding: "20px", fontSize: "18px" } },
+      el("div", {}, el("div", { text: `เครื่องหลัก (${by || "-"}) ให้เครื่องนี้ออกจากโปรแกรม`, style: { fontSize: "22px", fontWeight: "700", marginBottom: "10px" } }), el("div", { text: "กำลังบันทึกรายการที่ค้างอยู่และออกจากระบบ…" }))
+    );
+    global.document.body.appendChild(overlay);
+    try {
+      await DB.flushPendingCloud();
+    } catch (e) {}
+    try {
+      await presence.channel.untrack();
+    } catch (e) {}
+    try {
+      await global.__supabaseClient__.auth.signOut();
+    } catch (e) {}
+    setTimeout(() => global.location.reload(), 1500);
+  }
+  function startPresence() {
+    const client = global.__supabaseClient__;
+    if (!client || !client.channel) return;
+    const me = myDeviceId();
+    const ch = client.channel("siricharoen-presence", { config: { presence: { key: me }, broadcast: { self: false } } });
+    presence.channel = ch;
+    ch.on("presence", { event: "sync" }, () => {
+      const st = ch.presenceState();
+      const list = [];
+      Object.keys(st).forEach((k) => {
+        const metas = st[k] || [];
+        const m = metas[metas.length - 1];
+        if (m) list.push(m);
+      });
+      const nowIds = new Set(list.map((d) => d.id));
+      presence.online.forEach((d) => {
+        if (!nowIds.has(d.id)) presence.seen[d.id] = Object.assign({}, d, { offAt: Date.now() });
+      });
+      list.forEach((d) => delete presence.seen[d.id]);
+      presence.online = list;
+      updateOnlineBadge();
+      if (presence.rerenderModal && !modalOverlay.classList.contains("hidden") && modalTitleEl.textContent === "เครื่องที่เปิดโปรแกรมอยู่") presence.rerenderModal();
+    });
+    ch.on("broadcast", { event: "kick" }, ({ payload }) => {
+      if (payload && payload.target === me) onKicked(payload.by);
+    });
+    ch.subscribe((status) => {
+      if (status === "SUBSCRIBED") presenceTrack();
+      updateOnlineBadge();
+    });
+    // ใช้งานล่าสุด: ขยับเมาส์/พิมพ์/แตะ
+    const bump = () => (presence.lastActive = Date.now());
+    ["mousemove", "keydown", "touchstart", "click"].forEach((ev) => global.document.addEventListener(ev, bump, { passive: true }));
+    let lastTab = currentTab;
+    global.setInterval(() => {
+      // อัปเดตทุก 30 วิ หรือทันทีที่เปลี่ยนหน้า
+      presenceTrack();
+    }, 30000);
+    global.setInterval(() => {
+      if (currentTab !== lastTab) {
+        lastTab = currentTab;
+        presenceTrack();
+      }
+    }, 2000);
+    if (!lsGet(DEVICE_NAME_KEY)) setTimeout(() => askDeviceName(false), 2500);
   }
 
   const api = {
