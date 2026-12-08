@@ -1064,7 +1064,7 @@ function createDB(storageKey) {
     if (search) {
       const q = search.toLowerCase();
       rows = rows.filter(
-        (s) => s.name.toLowerCase().includes(q) || (s.phone || "").includes(q)
+        (s) => s.name.toLowerCase().includes(q) || (s.phone || "").includes(q) || (s.code || "").toLowerCase().includes(q)
       );
     }
     return [...rows].sort((a, b) => (a.code || "").localeCompare(b.code || "", undefined, { numeric: true }));
@@ -1110,7 +1110,7 @@ function createDB(storageKey) {
     if (search) {
       const q = search.toLowerCase();
       rows = rows.filter(
-        (c) => c.name.toLowerCase().includes(q) || (c.phone || "").includes(q)
+        (c) => c.name.toLowerCase().includes(q) || (c.phone || "").includes(q) || (c.code || "").toLowerCase().includes(q)
       );
     }
     return [...rows].sort((a, b) => a.name.localeCompare(b.name, "th"));
