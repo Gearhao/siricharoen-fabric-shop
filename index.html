@@ -2006,6 +2006,18 @@ function createDB(storageKey) {
     save();
   }
 
+  // ล้างเครดิตแลกเปลี่ยนทิ้ง (กรณีคืนเงิน/หักให้ลูกค้าไปแล้วนอกโปรแกรม) เก็บประวัติไว้ดูย้อนหลัง ไม่กระทบยอดขาย/บัญชีเงิน
+  function clearExchangeCredit(customerId, note) {
+    const c = getCustomer(customerId);
+    if (!c || !(c.exchange_credit > 0)) return 0;
+    const amt = Math.round(c.exchange_credit * 100) / 100;
+    if (!Array.isArray(store.exchangeCreditLogs)) store.exchangeCreditLogs = [];
+    store.exchangeCreditLogs.push({ customer_id: customerId, date: nowStr(), amount: -amt, note: note || "ล้างเครดิตแลกเปลี่ยน" });
+    c.exchange_credit = 0;
+    save();
+    return amt;
+  }
+
   // ------------------------------------------------------------ purchases
   function genPoNo() {
     const d = todayStr().replace(/-/g, "");
@@ -2976,7 +2988,7 @@ function createDB(storageKey) {
     addRoll, getRollsByFabric, getActiveRollsByFabric, getRoll, adjustRollQty,
     createSale, updateSale, deleteSale, getSales, getSale, getSaleByNo, markSalePaid, paySale,
     getPendingCheckTotalForSale, getChecksForSale, getCheck, getPendingChecks, receiveCheck, clearCheck, bounceCheck, deleteCheck, updateCheck, canUnpaySale, unpaySale,
-    addProductReturn, getSaleReturns, getReturns, deleteReturn, getReturnedQtyForItem, useExchangeCredit,
+    addProductReturn, getSaleReturns, getReturns, deleteReturn, getReturnedQtyForItem, useExchangeCredit, clearExchangeCredit,
     createPurchase, updatePurchase, deletePurchaseDraft, deletePurchase, receivePurchase, payPurchase, unpayPurchase, getPurchases, getPurchase, genPoNo,
     addExpense, getExpenses, deleteExpense, updateExpense, processRecurringExpenses,
     getExpenseCategories, addExpenseCategory, updateExpenseCategory, deleteExpenseCategory,
@@ -3555,7 +3567,7 @@ if (typeof module !== "undefined") {
       });
       if (opts.actions) {
         const actionsCell = el("td", { class: "actions-cell" });
-        opts.actions(idx).forEach((a) => {
+        opts.actions(idx).filter(Boolean).forEach((a) => {
           actionsCell.appendChild(el("button", { class: "btn btn-sm", onClick: () => a.onClick() }, a.label));
         });
         tr.appendChild(actionsCell);
@@ -8729,6 +8741,22 @@ if (typeof module !== "undefined") {
           { label: "แก้ไข", onClick: () => openCustomerModal(c.id) },
           { label: "ประวัติการซื้อ", onClick: () => openCustomerHistoryModal(c.id) },
           { label: "รับชำระหนี้", onClick: () => openCustomerPayModal(c.id) },
+          // ปุ่มล้างเครดิตแลกเปลี่ยน: โชว์เฉพาะลูกค้าที่มีเครดิตค้างอยู่
+          c.exchange_credit > 0
+            ? {
+                label: `ล้างเครดิต ${money(c.exchange_credit)}`,
+                onClick: () => {
+                  if (
+                    !global.confirm(
+                      `ล้างเครดิตแลกเปลี่ยนของ "${c.name}" จำนวน ${money(c.exchange_credit)} บาท ให้เป็น 0?\n(ใช้กรณีคืนเงินหรือหักให้ลูกค้าไปแล้ว ไม่กระทบยอดขายและบัญชีเงิน)`
+                    )
+                  )
+                    return;
+                  DB.clearExchangeCredit(c.id);
+                  renderCustomerTable();
+                },
+              }
+            : null,
           {
             label: "ลบ",
             onClick: () => {
