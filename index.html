@@ -7599,13 +7599,16 @@ if (typeof module !== "undefined") {
       ],
       lang
     );
-    // เลือกขนาดกระดาษตอนพิมพ์: ปกติ A5 / บิลรายการเยอะจนล้น เลือก A4 (เลือกเองทุกครั้ง)
+    // เลือกขนาดกระดาษตอนพิมพ์: บิลรายการเยอะ (นับบรรทัดรายการ + บรรทัดโน้ตใต้รายการ เกิน 10) ตั้งเป็น A4 ให้อัตโนมัติ
+    // บิลทั่วไปเป็น A5 เหมือนเดิม และยังเปลี่ยนเองได้ทุกครั้ง
+    const A4_AUTO_LINES = 10;
+    const billLines = (cartItems || []).reduce((n, it) => n + 1 + (it.note && String(it.note).trim() ? 1 : 0), 0);
     const paperSelect = selectInput(
       [
         { value: "A5", label: "A5 (ปกติ)" },
         { value: "A4", label: "A4" },
       ],
-      "A5"
+      billLines > A4_AUTO_LINES ? "A4" : "A5"
     );
     paperSelect.style.width = "auto";
     langSelect.style.width = "auto";
