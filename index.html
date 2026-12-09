@@ -4741,6 +4741,7 @@ if (typeof module !== "undefined") {
           : null,
         el("button", { class: "btn btn-sm", onClick: () => reprintSalePOS(s.id) }, "พิมพ์ใบเสร็จ"),
         el("button", { class: "btn btn-sm btn-copy-text", onClick: (e) => quickCopySaleText(s.id, e.currentTarget) }, "คัดลอกข้อความ"),
+        el("button", { class: "btn btn-sm", title: "คัดลอกรายการบิลนี้ไปเป็นบิลใหม่ (ยังไม่บันทึก)", onClick: () => copySaleToNewPOS(s.id) }, "บิลซ้ำ"),
         el("button", { class: "btn btn-sm", onClick: () => openProductReturnModal(s.id) }, "รับคืนสินค้า"),
         DB.canUnpaySale(s) ? el("button", { class: "btn btn-sm", onClick: () => unpaySaleAction(s.id) }, "ยกเลิกรับชำระ") : null,
         el("button", { class: "btn btn-sm", onClick: () => deleteSalePOS(s.id) }, "ลบ")
@@ -5885,6 +5886,28 @@ if (typeof module !== "undefined") {
     posSubTab = "new";
     updatePosSubTabUI();
     sections.pos.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // คัดลอกบิลเดิมไปเป็นบิลใหม่ (ยังไม่บันทึก): ลูกค้า/รายการ/ราคา/ค่าส่ง/วิธีชำระเหมือนเดิม วันที่เป็นวันนี้ ยอดรับเงินเริ่มที่ 0
+  // ตรวจ/แก้จำนวนได้ก่อนกดชำระเงิน/บันทึกบิลตามปกติ
+  function copySaleToNewPOS(saleId) {
+    const sale = DB.getSale(saleId);
+    if (!sale) return;
+    editSalePOS(saleId);
+    editingSaleId = null;
+    if (refs.posSaleDateInput) refs.posSaleDateInput.value = DB.todayStr();
+    if (refs.posSaleTimeInput) refs.posSaleTimeInput.value = "";
+    if (refs.posSaleTimeRow) refs.posSaleTimeRow.style.display = "none";
+    refs.posPaidInput.value = 0;
+    refs.posAccountSplit.setSplits([]);
+    refs.posDueDateInput.value = "";
+    refs.posCheckNoInput.value = "";
+    refs.posCheckBankInput.value = "";
+    refs.posCheckDueDateInput.value = "";
+    refs.posNoteInput.value = "";
+    updatePosTotals();
+    updateEditBannerUI();
+    global.alert(`คัดลอกบิล ${sale.sale_no} มาเป็นบิลใหม่แล้ว (${sale.items.length} รายการ) ยังไม่ได้บันทึก\nตรวจจำนวน/ราคา แล้วกด "ชำระเงิน / บันทึกบิล" ตามปกติ`);
   }
 
   function cancelEditSalePOS() {
