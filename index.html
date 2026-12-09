@@ -9238,6 +9238,7 @@ if (typeof module !== "undefined") {
         const s = suppliers[idx];
         return [
           { label: "แก้ไข", onClick: () => openSupplierModal(s.id) },
+          { label: "ผ้าที่ขาย", onClick: () => openSupplierFabricsModal(s.id) },
           { label: "จ่ายชำระหนี้", onClick: () => openSupplierPayModal(s.id) },
           {
             label: "ลบ",
@@ -9252,6 +9253,60 @@ if (typeof module !== "undefined") {
       },
     });
     container.appendChild(table);
+  }
+
+  // ผ้าที่ซัพพลายเออร์รายนี้ขาย: ผ้าที่ตั้งซัพพลายเออร์เป็นรายนี้ + ผ้าที่เคยรับเข้าจากรายนี้ (พร้อมราคาทุน/วันที่ซื้อล่าสุด)
+  function openSupplierFabricsModal(supplierId) {
+    const sup = DB.getSupplier(supplierId);
+    if (!sup) return;
+    const fabrics = DB.getFabrics(null, { onlyActive: false });
+    const lastBuy = {}; // fabric_id -> {date, unit_cost, po_no, times}
+    DB.getPurchases()
+      .filter((p) => p.supplier_id === supplierId)
+      .forEach((p) =>
+        (p.items || []).forEach((it) => {
+          const cur = lastBuy[it.fabric_id];
+          const d = String(p.date || "");
+          if (!cur) lastBuy[it.fabric_id] = { date: d, unit_cost: it.unit_cost, po_no: p.po_no, times: 1 };
+          else {
+            cur.times++;
+            if (d > cur.date) Object.assign(cur, { date: d, unit_cost: it.unit_cost, po_no: p.po_no });
+          }
+        })
+      );
+    const list = fabrics
+      .filter((f) => f.supplier_id === supplierId || lastBuy[f.id])
+      .sort((a, b) => String(a.code || "").localeCompare(String(b.code || ""), undefined, { numeric: true }));
+    const searchIn = textInput("");
+    searchIn.setAttribute("placeholder", "ค้นหารหัส/ชื่อผ้า");
+    const countLbl = el("div", { style: { fontSize: "13px", color: "#666", margin: "6px 0" } });
+    const tableWrap = el("div", {});
+    function render() {
+      const q = searchIn.value.trim().toLowerCase();
+      const rows = list.filter((f) => !q || `${f.code} ${f.name} ${f.color || ""}`.toLowerCase().includes(q));
+      countLbl.textContent = `${rows.length} รายการ${q ? ` (จากทั้งหมด ${list.length})` : ""}`;
+      clear(tableWrap);
+      tableWrap.appendChild(
+        buildDataTable(
+          ["รหัส", "ชื่อผ้า", "สี", "ทุน/หน่วย", "ขาย/หน่วย", "คงเหลือ", "ซื้อล่าสุด"],
+          rows.map((f) => {
+            const lb = lastBuy[f.id];
+            return [
+              f.code || "-",
+              f.name || "-",
+              f.color || "-",
+              f.cost_price ? money(f.cost_price) : "-",
+              f.sell_price ? money(f.sell_price) : "-",
+              `${(Math.round((f.stock_qty || 0) * 100) / 100).toLocaleString()} ${f.unit || ""}`,
+              lb ? `${fmtDate(lb.date).slice(0, 10)} @${money(lb.unit_cost)}${lb.times > 1 ? ` (${lb.times} ครั้ง)` : ""}` : "-",
+            ];
+          })
+        )
+      );
+    }
+    searchIn.addEventListener("input", render);
+    render();
+    openModal(`ผ้าที่ขาย - ${sup.name}`, el("div", {}, searchIn, countLbl, tableWrap), { wide: true });
   }
 
   function openSupplierModal(sid) {
