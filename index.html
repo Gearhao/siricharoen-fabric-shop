@@ -3696,12 +3696,15 @@ if (typeof module !== "undefined") {
     global.XLSX.writeFile(wb, filename);
   }
 
-  function printReceiptHtml(html) {
-    const w = global.window.open("", "_blank", "width=420,height=640");
+  function printReceiptHtml(html, paper) {
+    const isA4 = paper === "A4";
+    const w = global.window.open("", "_blank", isA4 ? "width=820,height=900" : "width=420,height=640");
     if (!w) return;
+    // A4: ขยายใบเสร็จให้เต็มความกว้างกระดาษ (ตัวหนังสือขนาดเดิม) รายการยาวๆ จะพอในหน้าเดียว
+    const a4Css = isA4 ? "@page{size:A4;margin:10mm;}body{margin:0;}body>div{max-width:none !important;width:100% !important;}" : "";
     // ดัน qr-footer (QR เช็คสต็อกท้ายใบเสร็จ) ลงไปติดขอบกระดาษด้านล่างสุดตอนพิมพ์จริง โดยไม่กระทบหน้าพรีวิวบนจอ
     w.document.write(
-      `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@media print{.qr-footer{position:fixed;left:0;bottom:0;margin-top:0 !important;text-align:left !important;}}</style></head><body>${html}</body></html>`
+      `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${a4Css}@media print{.qr-footer{position:fixed;left:0;bottom:0;margin-top:0 !important;text-align:left !important;}}</style></head><body>${html}</body></html>`
     );
     w.document.close();
     w.focus();
@@ -7533,7 +7536,7 @@ if (typeof module !== "undefined") {
     // กันพนักงานพิมพ์ผิดแบบเพราะเผลอไม่ได้สังเกตว่าตอนเปิดพรีวิวมันเลือกแบบไหนไว้ก่อนแล้ว
     function handlePrintClick() {
       if (sale.status !== "เงินสดแต่ค้างชำระ") {
-        printReceiptHtml(current.html);
+        printReceiptHtml(current.html, paperSelect.value);
         return;
       }
       openPrintNowChoiceModal();
@@ -7543,7 +7546,7 @@ if (typeof module !== "undefined") {
       function pickAndPrint(chosenDocType) {
         docType = chosenDocType;
         refresh();
-        printReceiptHtml(current.html);
+        printReceiptHtml(current.html, paperSelect.value);
         openModal(current.docTitle, body);
       }
       const receiptBtn = el(
@@ -7596,6 +7599,16 @@ if (typeof module !== "undefined") {
       ],
       lang
     );
+    // เลือกขนาดกระดาษตอนพิมพ์: ปกติ A5 / บิลรายการเยอะจนล้น เลือก A4 (เลือกเองทุกครั้ง)
+    const paperSelect = selectInput(
+      [
+        { value: "A5", label: "A5 (ปกติ)" },
+        { value: "A4", label: "A4" },
+      ],
+      "A5"
+    );
+    paperSelect.style.width = "auto";
+    langSelect.style.width = "auto";
     langSelect.addEventListener("change", () => {
       lang = langSelect.value;
       refresh();
@@ -7604,7 +7617,9 @@ if (typeof module !== "undefined") {
       "div",
       { style: { display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" } },
       el("span", { text: "ภาษาใบเสร็จ:" }),
-      langSelect
+      langSelect,
+      el("span", { text: "กระดาษ:", style: { marginLeft: "12px" } }),
+      paperSelect
     );
     const qrCheckbox = el("input", { type: "checkbox", checked: showQr, onChange: (e) => { showQr = e.target.checked; refresh(); } });
     const qrRow = el(
