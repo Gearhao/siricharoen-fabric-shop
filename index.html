@@ -11965,12 +11965,22 @@ if (typeof module !== "undefined") {
     const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const validUntilDisplay = q.valid_until ? fmtDate(q.valid_until) : "";
     const noteTrimmed = q.note ? String(q.note).trim() : "";
+    // ใบเสนอราคาแบบ VAT: โชว์เลขประจำตัวผู้เสียภาษีของผู้ขาย (หจก. นิวศิริเจริญ) และของลูกค้า (ถ้ามี)
+    const VAT_SELLER_TAX_ID = (shop && shop.tax_id) || "0103535043122";
+    const VAT_SELLER_NAME = "ห้างหุ้นส่วนจำกัด นิวศิริเจริญ (1992) (สำนักงานใหญ่)";
+    const qCust = q.customer_id ? DB.getCustomer(q.customer_id) : null;
+    const custTaxId = q.is_vat && qCust && qCust.tax_id ? String(qCust.tax_id).trim() : "";
 
     const lines = [];
+    if (q.is_vat) {
+      lines.push(VAT_SELLER_NAME);
+      lines.push(`เลขประจำตัวผู้เสียภาษี: ${VAT_SELLER_TAX_ID}`);
+    }
     lines.push("ใบเสนอราคา");
     lines.push(`เลขที่: ${q.quote_no}`);
     lines.push(`วันที่: ${fmtDate(q.date)}`);
     lines.push(`ลูกค้า: ${custName}`);
+    if (custTaxId) lines.push(`เลขประจำตัวผู้เสียภาษีลูกค้า: ${custTaxId}`);
     if (q.customer_address) lines.push(`ที่อยู่: ${q.customer_address}`);
     if (validUntilDisplay) lines.push(`ใช้ได้ถึง: ${validUntilDisplay}`);
     lines.push("-".repeat(40));
@@ -12052,12 +12062,14 @@ if (typeof module !== "undefined") {
     const html = `
       <div style="max-width:380px;margin:0;font-family:Tahoma,'Segoe UI',sans-serif;color:#111;">
         <div style="text-align:center;border-bottom:2px solid #000;padding-bottom:10px;margin-bottom:14px;">
+          ${q.is_vat ? `<div style="font-size:12px;font-weight:bold;margin-bottom:2px;">${esc(VAT_SELLER_NAME)}</div><div style="font-size:11px;color:#333;margin-bottom:6px;">เลขประจำตัวผู้เสียภาษี ${esc(VAT_SELLER_TAX_ID)}</div>` : ""}
           <div style="font-size:17px;font-weight:bold;letter-spacing:0.5px;">ใบเสนอราคา</div>
           <div style="font-size:11px;color:#888;margin-top:3px;">เลขที่ ${esc(q.quote_no)}</div>
         </div>
         <table style="width:100%;font-size:12px;margin-bottom:12px;border-collapse:collapse;">
           <tr><td style="padding:3px 0;color:#444;">วันที่</td><td style="padding:3px 0;text-align:right;">${esc(fmtDate(q.date))}</td></tr>
           <tr><td style="padding:3px 0;color:#444;">ลูกค้า</td><td style="padding:3px 0;text-align:right;font-weight:bold;font-size:14px;">${esc(custName)}</td></tr>
+          ${custTaxId ? `<tr><td style="padding:3px 0;color:#444;">เลขผู้เสียภาษีลูกค้า</td><td style="padding:3px 0;text-align:right;">${esc(custTaxId)}</td></tr>` : ""}
           ${custAddressRow}
           ${validUntilRow}
         </table>
