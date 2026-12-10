@@ -12121,7 +12121,18 @@ if (typeof module !== "undefined") {
       { class: "btn", onClick: () => downloadTextFile(`${q.quote_no.replace("/", "-")}.txt`, current.text) },
       "บันทึกเป็นไฟล์ .txt"
     );
-    const printBtn = el("button", { class: "btn", onClick: () => printReceiptHtml(current.html) }, "พิมพ์ใบเสนอราคา");
+    // ขนาดกระดาษ: รายการ+สีใต้รายการ+บรรทัดหมายเหตุ เกิน 10 บรรทัด ตั้งเป็น A4 ให้อัตโนมัติ (เปลี่ยนเองได้)
+    const qLines =
+      (q.items || []).reduce((n, it) => n + 1 + (it.color ? 1 : 0), 0) + (q.note ? String(q.note).trim().split("\n").length : 0);
+    const paperSelect = selectInput(
+      [
+        { value: "A5", label: "A5 (ปกติ)" },
+        { value: "A4", label: "A4" },
+      ],
+      qLines > 10 ? "A4" : "A5"
+    );
+    paperSelect.style.width = "auto";
+    const printBtn = el("button", { class: "btn", onClick: () => printReceiptHtml(current.html, paperSelect.value) }, "พิมพ์ใบเสนอราคา");
     // บันทึกใบเสนอราคาเป็นไฟล์ PDF (ใช้ตัวสร้าง PDF เดียวกับใบเสร็จ)
     const pdfBtn = el(
       "button",
@@ -12153,6 +12164,7 @@ if (typeof module !== "undefined") {
       "div",
       {},
       formField("บัญชีสำหรับโอนเงิน (ถ้ามี)", accountSelect),
+      el("div", { style: { display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" } }, el("span", { text: "กระดาษ:" }), paperSelect),
       previewBox,
       el("div", { class: "modal-actions" }, downloadBtn, pdfBtn, copyBtn, printBtn, closeBtn)
     );
