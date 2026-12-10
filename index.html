@@ -11770,8 +11770,10 @@ if (typeof module !== "undefined") {
     const validUntilInput = el("input", { type: "date", value: existing && existing.valid_until ? existing.valid_until : "" });
     const isVatChk = el("input", { type: "checkbox", checked: existing ? !!existing.is_vat : false });
     const shippingFeeInput = numberInput(existing ? existing.shipping_fee || 0 : 0);
-    const noteInput = textInput(existing ? existing.note : "");
-    noteInput.setAttribute("placeholder", "เงื่อนไข/บัญชีโอนเงิน/หมายเหตุ (จะพิมพ์ท้ายใบเสนอราคา)");
+    // หมายเหตุใบเสนอราคา: พิมพ์ได้หลายบรรทัด (กด Enter ขึ้นบรรทัดใหม่ เขียนเงื่อนไขทีละข้อ)
+    const noteInput = el("textarea", { rows: 4, style: { width: "100%", boxSizing: "border-box", fontFamily: "inherit", fontSize: "14px", padding: "6px 8px", resize: "vertical" } });
+    noteInput.value = existing ? existing.note || "" : "";
+    noteInput.setAttribute("placeholder", "เงื่อนไข/บัญชีโอนเงิน/หมายเหตุ (จะพิมพ์ท้ายใบเสนอราคา)\nกด Enter เพื่อขึ้นบรรทัดใหม่ เช่น\n1. ราคานี้ยืนราคา 15 วัน\n2. ส่งของภายใน 7 วันหลังยืนยัน");
 
     let modalItems =
       existing && existing.items && existing.items.length
@@ -12042,7 +12044,7 @@ if (typeof module !== "undefined") {
       ? `<tr><td style="padding:3px 0;color:#444;">ใช้ได้ถึง</td><td style="padding:3px 0;text-align:right;">${esc(validUntilDisplay)}</td></tr>`
       : "";
     const noteHtml = noteTrimmed
-      ? `<div style="font-size:12px;color:#111;margin-top:16px;padding-top:8px;border-top:1px dashed #999;">หมายเหตุ: ${esc(noteTrimmed)}</div>`
+      ? `<div style="font-size:12px;color:#111;margin-top:16px;padding-top:8px;border-top:1px dashed #999;line-height:1.6;">หมายเหตุ:${noteTrimmed.includes("\n") ? "<br>" : " "}${esc(noteTrimmed).replace(/\n/g, "<br>")}</div>`
       : "";
     const payAccountHtml = payAccountLabel
       ? `<div style="font-size:12px;color:#111;margin-top:14px;padding-top:8px;border-top:1px dashed #999;">บัญชีสำหรับโอนเงิน: ${esc(payAccountLabel)}</div>`
