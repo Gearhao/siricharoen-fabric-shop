@@ -1356,7 +1356,11 @@ function createDB(storageKey) {
     const n = store.sales
       .filter((s) => String(s.sale_no || "").startsWith("S" + d))
       .reduce((m, s) => Math.max(m, Number(String(s.sale_no).slice(9)) || 0), 0);
-    return "S" + d + pad(n + 1, 3);
+    // กันซ้ำอีกชั้น: ถ้าเลขนี้มีอยู่แล้ว (เช่น ข้อมูลเก่ามีเลขซ้ำ) ขยับไปเลขถัดไปจนกว่าจะไม่ซ้ำ
+    let k = n + 1;
+    const used = new Set(store.sales.map((s) => String(s.sale_no || "")));
+    while (used.has("S" + d + pad(k, 3))) k++;
+    return "S" + d + pad(k, 3);
   }
   function buildSaleItems(items) {
     return items.map((it) => ({
@@ -2025,6 +2029,7 @@ function createDB(storageKey) {
     return "PO" + d + pad(n + 1, 3);
   }
   function createPurchase(items, supplierId, discount, vatAmount, paymentMethod, note, date, poNo, dueDate) {
+    if (poNo && findPurchaseByNo(poNo)) throw new Error("DUP_PO_NO");
     const subtotal = items.reduce((sum, it) => sum + it.qty * it.unit_cost, 0);
     const disc = discount || 0;
     const total = Math.max(0, subtotal - disc) + vatAmount;
@@ -2108,9 +2113,16 @@ function createDB(storageKey) {
   }
   // บันทึกอัตโนมัติ/แก้ไขใบสั่งซื้อ: ถ้ายังไม่รับสินค้าจะแก้ตรงๆ ได้เลย
   // ถ้ารับสินค้าไปแล้วจะย้อนผลเดิมก่อนแล้วค่อยใส่ผลใหม่ตามรายการที่แก้ไข เพื่อให้สต็อก/ยอดหนี้ถูกต้องเสมอ
+  // เลขที่เอกสารรับเข้าห้ามซ้ำ (ไม่สนตัวพิมพ์เล็ก/ใหญ่ และช่องว่างหัวท้าย)
+  function findPurchaseByNo(poNo, excludeId) {
+    const k = String(poNo || "").trim().toLowerCase();
+    if (!k) return null;
+    return store.purchases.find((p) => p.id !== excludeId && String(p.po_no || "").trim().toLowerCase() === k) || null;
+  }
   function updatePurchase(id, items, supplierId, discount, vatAmount, paymentMethod, note, date, poNo, dueDate) {
     const purchase = store.purchases.find((x) => x.id === id);
     if (!purchase) return null;
+    if (poNo && findPurchaseByNo(poNo, id)) throw new Error("DUP_PO_NO");
     const wasReceived = purchase.status === "รับสินค้าแล้ว";
     if (wasReceived) revertPurchaseEffects(purchase);
 
@@ -2989,7 +3001,7 @@ function createDB(storageKey) {
     createSale, updateSale, deleteSale, getSales, getSale, getSaleByNo, markSalePaid, paySale,
     getPendingCheckTotalForSale, getChecksForSale, getCheck, getPendingChecks, receiveCheck, clearCheck, bounceCheck, deleteCheck, updateCheck, canUnpaySale, unpaySale,
     addProductReturn, getSaleReturns, getReturns, deleteReturn, getReturnedQtyForItem, useExchangeCredit, clearExchangeCredit,
-    createPurchase, updatePurchase, deletePurchaseDraft, deletePurchase, receivePurchase, payPurchase, unpayPurchase, getPurchases, getPurchase, genPoNo,
+    createPurchase, updatePurchase, findPurchaseByNo, deletePurchaseDraft, deletePurchase, receivePurchase, payPurchase, unpayPurchase, getPurchases, getPurchase, genPoNo,
     addExpense, getExpenses, deleteExpense, updateExpense, processRecurringExpenses,
     getExpenseCategories, addExpenseCategory, updateExpenseCategory, deleteExpenseCategory,
     addBackorder, updateBackorder, deleteBackorder, markBackorderDone, markBackorderUndone, getBackorders, getBackorder, getBackorderItems, setBackorderItemDone,
@@ -9865,6 +9877,17 @@ if (typeof module !== "undefined") {
       if (!poNo) {
         poNo = currentPo ? currentPo.po_no : DB.genPoNo();
       }
+      // เลขที่เอกสารซ้ำกับใบอื่น -> ไม่บันทึก แจ้งให้แก้เลขก่อน
+      const dupPo = DB.findPurchaseByNo(poNo, currentPo ? currentPo.id : null);
+      if (dupPo) {
+        const dupSup = dupPo.supplier_id ? DB.getSupplier(dupPo.supplier_id) : null;
+        poNoInput.style.borderColor = "var(--danger)";
+        autoSaveStatus.style.color = "var(--danger)";
+        autoSaveStatus.textContent = `เลขที่เอกสาร "${poNo}" ซ้ำกับใบที่มีอยู่แล้ว (${fmtDate(dupPo.date).slice(0, 10)} ${dupSup ? dupSup.name : ""} ยอด ${money(dupPo.total)}) ยังไม่ได้บันทึก กรุณาแก้เลขที่เอกสาร`;
+        return;
+      }
+      poNoInput.style.borderColor = "";
+      autoSaveStatus.style.color = "";
       const subtotal = items.reduce((s, it) => s + it.qty * it.unit_cost, 0);
       const discount = items.reduce((s, it) => s + (it.discount || 0), 0);
       const vatBase = Math.max(0, subtotal - discount);
