@@ -11772,7 +11772,7 @@ if (typeof module !== "undefined") {
         qty: it.qty || 0,
         unit_price: it.unit_price || 0,
         cost_price: f ? f.cost_price : 0,
-        note: "",
+        note: it.note || "",
         stock_qty: f ? f.stock_qty : null,
         baseUnit: f ? f.unit : null,
       };
@@ -11892,7 +11892,7 @@ if (typeof module !== "undefined") {
 
         const row = el(
           "div",
-          { class: "item-entry-row", style: { display: "flex", gap: "6px", alignItems: "center", marginBottom: "8px", flexWrap: "wrap" } },
+          { class: "item-entry-row", style: { display: "flex", gap: "6px", alignItems: "center", marginBottom: "4px", flexWrap: "wrap" } },
           el("span", { text: `${idx + 1}.`, style: { minWidth: "18px" } }),
           fabricSelect,
           nameInput,
@@ -11903,7 +11903,16 @@ if (typeof module !== "undefined") {
           lineTotalSpan,
           removeBtn
         );
+        // หมายเหตุใต้รายการ (พิมพ์ใต้ชื่อสินค้าในใบเสนอราคา)
+        const itemNoteInput = textInput(it.note || "");
+        itemNoteInput.setAttribute("placeholder", "หมายเหตุรายการนี้ (ถ้ามี)");
+        itemNoteInput.style.width = "100%";
+        itemNoteInput.style.boxSizing = "border-box";
+        itemNoteInput.addEventListener("input", (e) => {
+          it.note = e.target.value;
+        });
         itemsContainer.appendChild(row);
+        itemsContainer.appendChild(el("div", { style: { margin: "0 0 10px 24px" } }, itemNoteInput));
       });
     }
     renderItemsRows();
@@ -11935,6 +11944,7 @@ if (typeof module !== "undefined") {
               code: it.code || "",
               name: (it.name || "").trim(),
               color: (it.color || "").trim(),
+              note: (it.note || "").trim(),
               qty: Number(it.qty) || 0,
               unit: it.unit || "หลา",
               unit_price: Number(it.unit_price) || 0,
@@ -12015,6 +12025,7 @@ if (typeof module !== "undefined") {
         `${label.slice(0, 20).padEnd(20)}${qtyUnit.padStart(10)} x ${money(it.unit_price).padStart(9)} = ${money(sub).padStart(11)}`
       );
       if (it.color) lines.push(`    (${it.color})`);
+      if (it.note) lines.push(`    หมายเหตุ: ${it.note}`);
     });
     lines.push("-".repeat(40));
     if (q.is_vat) {
@@ -12051,7 +12062,9 @@ if (typeof module !== "undefined") {
         const sub = (Number(it.qty) || 0) * (Number(it.unit_price) || 0);
         const qtyUnit = `${it.qty}${it.unit ? " " + it.unit : ""}`;
         const label = [it.code, it.name].filter(Boolean).join(" - ") || it.name || "-";
-        const colorHtml = it.color ? `<div style="font-size:10.5px;color:#666;margin-top:2px;">${esc(it.color)}</div>` : "";
+        const colorHtml =
+          (it.color ? `<div style="font-size:10.5px;color:#666;margin-top:2px;">${esc(it.color)}</div>` : "") +
+          (it.note ? `<div style="font-size:10.5px;color:#444;margin-top:2px;">หมายเหตุ: ${esc(it.note)}</div>` : "");
         const rowBorder = i === (q.items || []).length - 1 ? "" : "border-bottom:1px dotted #999;";
         return `<tr><td style="padding:7px 4px;${rowBorder}">${esc(label)}${colorHtml}</td><td style="padding:7px 4px;text-align:right;${rowBorder}">${esc(
           qtyUnit
@@ -12146,7 +12159,7 @@ if (typeof module !== "undefined") {
     );
     // ขนาดกระดาษ: รายการ+สีใต้รายการ+บรรทัดหมายเหตุ เกิน 10 บรรทัด ตั้งเป็น A4 ให้อัตโนมัติ (เปลี่ยนเองได้)
     const qLines =
-      (q.items || []).reduce((n, it) => n + 1 + (it.color ? 1 : 0), 0) + (q.note ? String(q.note).trim().split("\n").length : 0);
+      (q.items || []).reduce((n, it) => n + 1 + (it.color ? 1 : 0) + (it.note ? 1 : 0), 0) + (q.note ? String(q.note).trim().split("\n").length : 0);
     const paperSelect = selectInput(
       [
         { value: "A5", label: "A5 (ปกติ)" },
