@@ -6804,6 +6804,11 @@ if (typeof module !== "undefined") {
       if (payAccountLabel) lines.push(`  ${L.transferTo} ${payAccountLabel}`);
     }
     if (sale.paid) lines.push(`${L.paid.padEnd(24)}${money(sale.paid).padStart(14)}`);
+    // รับเงินมาบางส่วน: บอกยอดคงเหลือที่ยังต้องจ่ายต่อจากบิลนี้
+    const remainAfterPaid = Math.round(((sale.total || 0) - (sale.paid || 0)) * 100) / 100;
+    if (sale.paid > 0 && remainAfterPaid > 0.004) {
+      lines.push(`${(isEn ? "Balance due" : "ยอดคงเหลือ").padEnd(24)}${money(remainAfterPaid).padStart(14)}`);
+    }
     if (sale.change_amt) lines.push(`${L.change.padEnd(24)}${money(sale.change_amt).padStart(14)}`);
     if (sale.payment_method === "โอนเงิน" && (sale.bank_name || sale.bank_account_name)) {
       lines.push(`${L.bank}: ${sale.bank_name || "-"}`);
