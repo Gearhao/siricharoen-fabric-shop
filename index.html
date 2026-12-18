@@ -11798,6 +11798,10 @@ if (typeof module !== "undefined") {
     const validUntilInput = el("input", { type: "date", value: existing && existing.valid_until ? existing.valid_until : "" });
     const isVatChk = el("input", { type: "checkbox", checked: existing ? !!existing.is_vat : false });
     const shippingFeeInput = numberInput(existing ? existing.shipping_fee || 0 : 0);
+    // เรียกมัดจำเป็น % ของราคารวม (เว้นว่าง/0 = ไม่มีมัดจำ)
+    const depositPctInput = numberInput(existing && existing.deposit_pct ? existing.deposit_pct : "");
+    depositPctInput.setAttribute("placeholder", "เช่น 30");
+    depositPctInput.style.width = "90px";
     // หมายเหตุใบเสนอราคา: พิมพ์ได้หลายบรรทัด (กด Enter ขึ้นบรรทัดใหม่ เขียนเงื่อนไขทีละข้อ)
     const noteInput = el("textarea", { rows: 4, style: { width: "100%", boxSizing: "border-box", fontFamily: "inherit", fontSize: "14px", padding: "6px 8px", resize: "vertical" } });
     noteInput.value = existing ? existing.note || "" : "";
@@ -11966,6 +11970,7 @@ if (typeof module !== "undefined") {
             valid_until: validUntilInput.value || "",
             is_vat: isVatChk.checked,
             shipping_fee: Number(shippingFeeInput.value) || 0,
+            deposit_pct: Math.max(0, Math.min(100, Number(depositPctInput.value) || 0)),
             note: noteInput.value.trim(),
             items: cleanItems,
           };
@@ -11988,6 +11993,7 @@ if (typeof module !== "undefined") {
       formField("รายการสินค้า", el("div", {}, itemsContainer, addItemBtn)),
       el("label", { class: "chk-label", style: { display: "block", margin: "10px 0" } }, isVatChk, ` คิดภาษีมูลค่าเพิ่ม ${Math.round(VAT_RATE * 100)}%`),
       formField("ค่าจัดส่ง (บาท)", shippingFeeInput),
+      formField("เรียกมัดจำ (%)", el("div", { style: { display: "flex", alignItems: "center", gap: "8px" } }, depositPctInput, el("span", { text: "% ของราคารวม (เว้นว่าง = ไม่มีมัดจำ)", style: { fontSize: "12px", color: "#777" } }))),
       formField("ใช้ได้ถึงวันที่ (ถ้ามี)", validUntilInput),
       formField("หมายเหตุ/เงื่อนไข", noteInput),
       errorMsg,
@@ -12001,6 +12007,10 @@ if (typeof module !== "undefined") {
     const custName = q.customer_name || "ลูกค้าทั่วไป";
     const { subtotal, vat, shippingFee, total } = quotationTotal(q);
     const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    // มัดจำ: คิดจากราคารวม (รวม VAT/ค่าส่งแล้ว)
+    const depPct = Math.max(0, Math.min(100, Number(q.deposit_pct) || 0));
+    const depAmt = depPct ? Math.round(total * depPct) / 100 : 0;
+    const depRest = Math.round((total - depAmt) * 100) / 100;
     const validUntilDisplay = q.valid_until ? fmtDate(q.valid_until) : "";
     const noteTrimmed = q.note ? String(q.note).trim() : "";
     // ใบเสนอราคาแบบ VAT: โชว์เลขประจำตัวผู้เสียภาษีของผู้ขาย (หจก. นิวศิริเจริญ) และของลูกค้า (ถ้ามี)
@@ -12039,6 +12049,11 @@ if (typeof module !== "undefined") {
     }
     if (shippingFee) lines.push(`${"ค่าจัดส่ง".padEnd(24)}${money(shippingFee).padStart(14)}`);
     lines.push(`${"ราคารวม".padEnd(24)}${money(total).padStart(14)}`);
+    if (depPct) {
+      lines.push(`${("ชำระมัดจำ " + depPct + "%").padEnd(24)}${money(depAmt).padStart(14)}`);
+      lines.push(`${("ส่วนที่เหลือ " + (100 - depPct) + "%").padEnd(24)}${money(depRest).padStart(14)}`);
+      lines.push("  (ส่วนที่เหลือชำระก่อนรับสินค้า)");
+    }
     const linesNoSign = lines.slice();
     lines.push("");
     lines.push("ข้าพเจ้าตกลงสั่งซื้อสินค้าตามรายการ และเงื่อนไขทั้งหมด");
@@ -12130,6 +12145,12 @@ if (typeof module !== "undefined") {
           <span style="font-weight:bold;font-size:14px;">ราคารวม</span>
           <span style="font-weight:bold;font-size:16px;">${money(total)} บาท</span>
         </div>
+        ${
+          depPct
+            ? `<div style="background:#d9d9d9;border:1px solid #000;padding:7px 10px;display:flex;justify-content:space-between;align-items:baseline;margin:-10px 0 4px;"><span style="font-weight:bold;font-size:13px;">ชำระมัดจำ ${depPct}%</span><span style="font-weight:bold;font-size:15px;">${money(depAmt)} บาท</span></div>
+               <div style="display:flex;justify-content:space-between;font-size:12px;color:#333;padding:2px 10px;margin-bottom:16px;"><span>ส่วนที่เหลือ ${100 - depPct}% (ชำระก่อนรับสินค้า)</span><span>${money(depRest)} บาท</span></div>`
+            : ""
+        }
         <div style="font-size:12px;color:#444;text-align:center;margin-bottom:18px;">ข้าพเจ้าตกลงสั่งซื้อสินค้าตามรายการ และเงื่อนไขทั้งหมด</div>
         <div style="display:flex;justify-content:space-between;margin-top:28px;font-size:11px;text-align:center;color:#000;">
           <div style="width:45%;border-top:1px solid #000;padding-top:4px;">ผู้รับเสนอราคา</div>
