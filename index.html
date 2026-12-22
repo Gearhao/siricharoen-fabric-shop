@@ -1504,22 +1504,26 @@ function createDB(storageKey) {
     const shipFee = shippingFee || 0;
     const total = Math.round((subtotal - discount + vatAmount + shipFee) * 100) / 100;
     const changeAmt = paymentMethod !== "เงินเชื่อ" ? Math.max(0, paid - total) : 0;
+    // สถานะหลังแก้ไข: บิลที่รับเงินครบแล้ว (เช่น เงินสดแต่ยังไม่จ่ายที่กดรับชำระภายหลัง) ต้องยังเป็น "ชำระแล้ว"
+    // เดิมบิลเงินสดแต่ยังไม่จ่ายถูกตั้งเป็นค้างชำระทุกครั้งที่แก้ไข และล้างยอดเงินที่ลงบัญชีไว้ทิ้ง (บั๊ก)
     let status = "ชำระแล้ว";
     if (paymentMethod === "เงินเชื่อ" && paid < total) {
       status = "ค้างชำระ";
-    } else if (paymentMethod === "เงินสดแต่ยังไม่จ่าย") {
+    } else if (paymentMethod === "เงินสดแต่ยังไม่จ่าย" && paid < total) {
       status = "เงินสดแต่ค้างชำระ";
     } else if (paymentMethod === "เช็ค") {
       status = "รอเช็คขึ้นเงิน";
     }
+    if (status !== "ชำระแล้ว" && paymentMethod !== "เช็ค" && getPendingCheckTotalForSale(sale.id) > 0) status = "รอเช็คขึ้นเงิน";
     let effectiveSplits = null; // null = คงยอดที่เคยลงบัญชีไว้เดิม (ยังไม่แตะ)
     if (paymentMethod === "เงินสด" && paid > 0) {
       effectiveSplits = [{ account_id: getCashAccount().id, amount: paid }];
     } else if (paymentMethod === "โอนเงิน" && paid > 0) {
       effectiveSplits = normalizeSplits(accountSplits);
-    } else if (status !== "ชำระแล้ว") {
-      effectiveSplits = []; // ยังไม่ชำระ/ค้างชำระ -> ล้างยอดที่เคยลงบัญชี (ถ้ามี) เพราะยังไม่มีเงินเข้าจริง
+    } else if (paid <= 0) {
+      effectiveSplits = []; // ยังไม่ได้รับเงินเลย -> ล้างยอดที่เคยลงบัญชี (ถ้ามี) เพราะยังไม่มีเงินเข้าจริง
     }
+    // รับเงินมาแล้ว (ครบหรือบางส่วน) ผ่านการกดรับชำระภายหลัง -> คงยอดที่ลงบัญชีไว้เดิม
     const desc = describeSplits(effectiveSplits || sale.account_splits || []);
 
     sale.date = date || sale.date;
@@ -1543,8 +1547,14 @@ function createDB(storageKey) {
     }
     sale.status = status;
     sale.note = note || "";
-    sale.bank_name = paymentMethod === "โอนเงิน" ? desc.bank_name : "";
-    sale.bank_account_name = paymentMethod === "โอนเงิน" ? desc.bank_account_name : "";
+    if (paymentMethod === "โอนเงิน") {
+      sale.bank_name = desc.bank_name;
+      sale.bank_account_name = desc.bank_account_name;
+    } else if (effectiveSplits !== null) {
+      // ไม่ได้รับเงินแล้ว -> ล้างข้อมูลธนาคาร; ถ้าคงยอดเดิมไว้ (รับชำระภายหลัง) ให้คงชื่อธนาคารเดิมไว้ด้วย
+      sale.bank_name = "";
+      sale.bank_account_name = "";
+    }
 
     applySaleEffects(sale);
     // ปรับยอดบัญชีธนาคาร/เงินสดให้ตรงกับข้อมูลที่แก้ไข: ถ้าเป็นเงินสด/โอนเงินทันทีคำนวณใหม่จากยอดรับปัจจุบัน
