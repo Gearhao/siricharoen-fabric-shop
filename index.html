@@ -9152,9 +9152,9 @@ if (typeof module !== "undefined") {
                       if (!unpaid || !s.due_date) return s.status;
                       const d = Math.round((new Date(DB.todayStr() + "T00:00:00") - new Date(String(s.due_date).slice(0, 10) + "T00:00:00")) / 864e5);
                       const due = fmtDate(s.due_date).slice(0, 10);
-                      if (d > 0) return `${s.status} · ครบกำหนดแล้ว (${due}) เลยมา ${d} วัน`;
-                      if (d === 0) return `${s.status} · ครบกำหนดวันนี้`;
-                      return `${s.status} · ครบกำหนด ${due} (อีก ${-d} วัน)`;
+                      if (d > 0) return `${s.status} · ⚠ เลยกำหนด ${d} วัน (นัด ${due})`;
+                      if (d === 0) return `${s.status} · ถึงกำหนดวันนี้`;
+                      return `${s.status} · นัดชำระ ${due} (อีก ${-d} วัน)`;
                     })(),
                     style:
                       s.status === "ค้างชำระ" || s.status === "เงินสดแต่ค้างชำระ" || s.status === "รอเช็คขึ้นเงิน"
