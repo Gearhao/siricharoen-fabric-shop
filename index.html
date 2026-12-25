@@ -9146,7 +9146,16 @@ if (typeof module !== "undefined") {
                   el("td", { text: money(s.total) }),
                   el("td", { text: money(s.paid) }),
                   el("td", {
-                    text: s.status,
+                    // บิลค้างที่มีวันครบกำหนด: บอกว่าครบกำหนดแล้ว/เลยมากี่วัน/อีกกี่วัน
+                    text: (() => {
+                      const unpaid = s.status !== "ชำระแล้ว" && (s.total || 0) - (s.paid || 0) > 0.004;
+                      if (!unpaid || !s.due_date) return s.status;
+                      const d = Math.round((new Date(DB.todayStr() + "T00:00:00") - new Date(String(s.due_date).slice(0, 10) + "T00:00:00")) / 864e5);
+                      const due = fmtDate(s.due_date).slice(0, 10);
+                      if (d > 0) return `${s.status} · ครบกำหนดแล้ว (${due}) เลยมา ${d} วัน`;
+                      if (d === 0) return `${s.status} · ครบกำหนดวันนี้`;
+                      return `${s.status} · ครบกำหนด ${due} (อีก ${-d} วัน)`;
+                    })(),
                     style:
                       s.status === "ค้างชำระ" || s.status === "เงินสดแต่ค้างชำระ" || s.status === "รอเช็คขึ้นเงิน"
                         ? { color: "var(--danger)", fontWeight: "600" }
