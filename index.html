@@ -6820,39 +6820,39 @@ if (typeof module !== "undefined") {
       const qtyUnit = `${it.qty}${it.unit ? " " + it.unit : ""}`;
       const label = it.code || it.name || "";
       lines.push(
-        `${label.slice(0, 20).padEnd(20)}${qtyUnit.padStart(10)} x ${money(it.unit_price).padStart(9)} = ${money(sub).padStart(11)}`
+        `${label.slice(0, 20).padEnd(20)}${qtyUnit.padStart(10)} x ${money(it.unit_price).padStart(9)} ${L.currency} = ${money(sub).padStart(11)} ${L.currency}`
       );
       if (it.note) lines.push(`    (${it.note})`);
     });
     lines.push("-".repeat(40));
     if (sale.discount) {
-      lines.push(`${L.subtotalBeforeDiscount.padEnd(24)}${money(sale.subtotal).padStart(14)}`);
-      lines.push(`${L.discount.padEnd(24)}${money(sale.discount).padStart(14)}`);
+      lines.push(`${L.subtotalBeforeDiscount.padEnd(24)}${money(sale.subtotal).padStart(14)} ${L.currency}`);
+      lines.push(`${L.discount.padEnd(24)}${money(sale.discount).padStart(14)} ${L.currency}`);
     }
     if (showVat) {
-      lines.push(`${L.beforeVat.padEnd(24)}${money(sale.subtotal - (sale.discount || 0)).padStart(14)}`);
-      lines.push(`${L.vatLabel(Math.round(VAT_RATE * 100)).padEnd(24)}${money(sale.vat_amount).padStart(14)}`);
+      lines.push(`${L.beforeVat.padEnd(24)}${money(sale.subtotal - (sale.discount || 0)).padStart(14)} ${L.currency}`);
+      lines.push(`${L.vatLabel(Math.round(VAT_RATE * 100)).padEnd(24)}${money(sale.vat_amount).padStart(14)} ${L.currency}`);
     }
     if (!excludeShippingFromTotal && sale.shipping_fee) {
-      lines.push(`${L.beforeShipping.padEnd(24)}${money(displayTotal - sale.shipping_fee).padStart(14)}`);
-      lines.push(`${L.shippingFee.padEnd(24)}${money(sale.shipping_fee).padStart(14)}`);
+      lines.push(`${L.beforeShipping.padEnd(24)}${money(displayTotal - sale.shipping_fee).padStart(14)} ${L.currency}`);
+      lines.push(`${L.shippingFee.padEnd(24)}${money(sale.shipping_fee).padStart(14)} ${L.currency}`);
     }
-    lines.push(`${L.total.padEnd(24)}${money(displayTotal).padStart(14)}`);
+    lines.push(`${L.total.padEnd(24)}${money(displayTotal).padStart(14)} ${L.currency}`);
     if (excludeShippingFromTotal) {
       lines.push(`  ${L.transferTo} ${BILLING_FABRIC_ACCOUNT_TEXT}`);
       lines.push("-".repeat(40));
-      lines.push(`${L.shippingFeeSeparate.padEnd(24)}${money(sale.shipping_fee).padStart(14)}`);
+      lines.push(`${L.shippingFeeSeparate.padEnd(24)}${money(sale.shipping_fee).padStart(14)} ${L.currency}`);
       if (payAccountLabel) lines.push(`  ${L.transferTo} ${payAccountLabel}`);
     }
-    if (sale.paid) lines.push(`${L.paid.padEnd(24)}${money(sale.paid).padStart(14)}`);
+    if (sale.paid) lines.push(`${L.paid.padEnd(24)}${money(sale.paid).padStart(14)} ${L.currency}`);
     // รับเงินมาบางส่วน: บอกยอดคงเหลือที่ยังต้องจ่ายต่อจากบิลนี้
     const remainAfterPaid = Math.round(((sale.total || 0) - (sale.paid || 0)) * 100) / 100;
     const paidSplitR = DB.getSalePaidSplit(sale);
-    if (paidSplitR.paidShip > 0) lines.push(isEn ? `  (shipping fee paid ${money(paidSplitR.paidShip)})` : `  (จ่ายค่าส่งแล้ว ${money(paidSplitR.paidShip)})`);
+    if (paidSplitR.paidShip > 0) lines.push(isEn ? `  (shipping fee paid ${money(paidSplitR.paidShip)} THB)` : `  (จ่ายค่าส่งแล้ว ${money(paidSplitR.paidShip)} บาท)`);
     if (sale.paid > 0 && remainAfterPaid > 0.004) {
-      lines.push(`${(isEn ? "Balance due" : paidSplitR.paidShip > 0 && paidSplitR.paidFabric <= 0.004 ? "ยอดคงเหลือ (ค่าผ้า)" : "ยอดคงเหลือ").padEnd(24)}${money(remainAfterPaid).padStart(14)}`);
+      lines.push(`${(isEn ? "Balance due" : paidSplitR.paidShip > 0 && paidSplitR.paidFabric <= 0.004 ? "ยอดคงเหลือ (ค่าผ้า)" : "ยอดคงเหลือ").padEnd(24)}${money(remainAfterPaid).padStart(14)} ${L.currency}`);
     }
-    if (sale.change_amt) lines.push(`${L.change.padEnd(24)}${money(sale.change_amt).padStart(14)}`);
+    if (sale.change_amt) lines.push(`${L.change.padEnd(24)}${money(sale.change_amt).padStart(14)} ${L.currency}`);
     if (sale.payment_method === "โอนเงิน" && (sale.bank_name || sale.bank_account_name)) {
       lines.push(`${L.bank}: ${sale.bank_name || "-"}`);
       lines.push(`${L.accountName}: ${sale.bank_account_name || "-"}`);
