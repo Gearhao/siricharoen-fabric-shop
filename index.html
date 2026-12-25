@@ -9290,7 +9290,8 @@ if (typeof module !== "undefined") {
       el("h4", { text: "รายการบิลทั้งหมด (คลิกเลขที่บิลเพื่อดูรายละเอียด)", style: { marginTop: "0" } }),
       billStatusBar,
       billsContainer,
-      el("div", { class: "modal-actions", style: { justifyContent: "flex-start", margin: "4px 0 16px" } }, billingBtn),
+      // ไม่ให้แถบปุ่มลอยติดขอบล่าง (sticky) เพราะจะบังแถวบิลตอนเลื่อน ให้อยู่ต่อท้ายตารางบิลเฉยๆ
+      el("div", { class: "modal-actions", style: { justifyContent: "flex-start", margin: "4px 0 16px", position: "static", boxShadow: "none" } }, billingBtn),
       el("h4", { text: "ประวัติใบวางบิล", style: { marginTop: "0" } }),
       billingHistoryTable,
       el("h4", { text: "ค้นหาผ้าที่เคยซื้อ" }),
