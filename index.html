@@ -6562,6 +6562,28 @@ if (typeof module !== "undefined") {
   // ป้องกันพนักงานลืมเปลี่ยนเป็น "เครดิต" ตอนขายให้ลูกค้าประจำที่จริงๆ ควรเป็นยอดค้างชำระ (ไม่ใช่แค่เงินสดที่ยังไม่ได้จ่าย)
   // ถ้าเลือกลูกค้า (ไม่ใช่ลูกค้าทั่วไป) และวิธีชำระเป็น "เงินสดแต่ยังไม่จ่าย" ให้ถามยืนยันก่อนบันทึกบิลจริง
   function checkout() {
+    // บิลเครดิต (ค้างชำระ) ต้องใส่วันที่ครบกำหนดชำระ ไม่งั้นบันทึกไม่ได้ (ใช้เตือนลูกค้าถึงกำหนดที่หน้าแรก)
+    if (refs.posPaymentSelect && refs.posPaymentSelect.value === "เงินเชื่อ") {
+      const { total: totalChk } = calcPosTotals();
+      const paidChk = Number(refs.posPaidInput.value) || 0;
+      if (paidChk < totalChk - 0.004 && !(refs.posDueDateInput && refs.posDueDateInput.value)) {
+        if (refs.posDueDateInput) {
+          refs.posDueDateInput.style.borderColor = "var(--danger)";
+          refs.posDueDateInput.style.boxShadow = "0 0 0 2px rgba(192,57,43,.25)";
+          refs.posDueDateInput.addEventListener(
+            "change",
+            () => {
+              refs.posDueDateInput.style.borderColor = "";
+              refs.posDueDateInput.style.boxShadow = "";
+            },
+            { once: true }
+          );
+          refs.posDueDateInput.focus();
+        }
+        global.alert('บิลค้างชำระ (เครดิต) ต้องเลือก "วันที่ครบกำหนดชำระเงิน" ก่อน จึงจะบันทึกบิลได้');
+        return;
+      }
+    }
     // บังคับเลือกหน่วย (หลา/เมตร) ทุกแถวผ้าก่อน กันลืมเปลี่ยนหน่วย
     const noUnitIdx = cart.findIndex((it) => !it.is_misc && it.fabric_id && it.qty > 0 && it.unit !== "หลา" && it.unit !== "เมตร");
     if (noUnitIdx >= 0) {
