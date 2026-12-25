@@ -1686,6 +1686,20 @@ function createDB(storageKey) {
   function canUnpaySale(sale) {
     return !!sale && (sale.paid || 0) > 0 && (sale.payment_method === "เงินเชื่อ" || sale.payment_method === "เงินสดแต่ยังไม่จ่าย");
   }
+  // ---- จ่ายเฉพาะค่าส่ง: จำว่ายอดที่รับมาส่วนไหนเป็นค่าส่ง (ปกติถือว่าเงินที่จ่ายมาหักค่าผ้าก่อน)
+  function getSalePaidSplit(sale) {
+    const paid = Math.max(Number(sale && sale.paid) || 0, 0);
+    const ship = Math.max(Number(sale && sale.shipping_fee) || 0, 0);
+    const paidShip = Math.round(Math.min(Number(sale && sale.shipping_paid) || 0, ship, paid) * 100) / 100;
+    return { paidShip, paidFabric: Math.round((paid - paidShip) * 100) / 100, ship, fabric: Math.round(((sale.total || 0) - ship) * 100) / 100 };
+  }
+  function addShippingPaid(saleId, amount) {
+    const sale = store.sales.find((x) => x.id === saleId);
+    if (!sale) return;
+    const ship = Number(sale.shipping_fee) || 0;
+    sale.shipping_paid = Math.round(Math.min((Number(sale.shipping_paid) || 0) + (Number(amount) || 0), ship) * 100) / 100;
+    save();
+  }
   function unpaySale(saleId) {
     const sale = store.sales.find((x) => x.id === saleId);
     if (!canUnpaySale(sale)) return { ok: false, msg: "บิลนี้ยกเลิกการรับชำระไม่ได้" };
@@ -1703,6 +1717,7 @@ function createDB(storageKey) {
       store.customerPayments = store.customerPayments.filter((p) => !(p.customer_id === sale.customer_id && p.note === note));
     }
     sale.paid = 0;
+    sale.shipping_paid = 0;
     sale.change_amt = 0;
     sale.paid_method = "";
     sale.bank_name = "";
@@ -3009,7 +3024,7 @@ function createDB(storageKey) {
     adjustStock, getStockMovements, deleteStockMovement,
     addRoll, getRollsByFabric, getActiveRollsByFabric, getRoll, adjustRollQty,
     createSale, updateSale, deleteSale, getSales, getSale, getSaleByNo, markSalePaid, paySale,
-    getPendingCheckTotalForSale, getChecksForSale, getCheck, getPendingChecks, receiveCheck, clearCheck, bounceCheck, deleteCheck, updateCheck, canUnpaySale, unpaySale,
+    getPendingCheckTotalForSale, getChecksForSale, getCheck, getPendingChecks, receiveCheck, clearCheck, bounceCheck, deleteCheck, updateCheck, canUnpaySale, unpaySale, getSalePaidSplit, addShippingPaid,
     addProductReturn, getSaleReturns, getReturns, deleteReturn, getReturnedQtyForItem, useExchangeCredit, clearExchangeCredit,
     createPurchase, updatePurchase, findPurchaseByNo, deletePurchaseDraft, deletePurchase, receivePurchase, payPurchase, unpayPurchase, getPurchases, getPurchase, genPoNo,
     addExpense, getExpenses, deleteExpense, updateExpense, processRecurringExpenses,
@@ -4784,7 +4799,7 @@ if (typeof module !== "undefined") {
           : s.status === "รอเช็คขึ้นเงิน"
           ? `${s.status}${checkDueLabel}`
           : isUnpaidStatus && s.paid > 0
-          ? `${s.status} ${money(remainAmt)} บาท${s.due_date ? ` (ครบกำหนด ${fmtDate(s.due_date)})` : ""}`
+          ? `${s.status} ${money(remainAmt)} บาท${DB.getSalePaidSplit(s).paidShip > 0 ? " (จ่ายค่าส่งแล้ว)" : ""}${s.due_date ? ` (ครบกำหนด ${fmtDate(s.due_date)})` : ""}`
           : isUnpaidStatus && s.due_date
           ? `${s.status} (ครบกำหนด ${fmtDate(s.due_date)})`
           : s.status;
@@ -5168,9 +5183,11 @@ if (typeof module !== "undefined") {
     const shipFee = Number(sale.shipping_fee) || 0;
     const fabricTotal = round2((sale.total || 0) - shipFee);
     const paidSoFar = (Number(sale.paid) || 0) + (pendingCheckTotal || 0);
-    const paidFabric = Math.min(paidSoFar, fabricTotal);
+    // ถ้าเคยรับ "เฉพาะค่าส่ง" ไว้ ส่วนนั้นหักจากค่าส่ง ที่เหลือหักจากค่าผ้าก่อน
+    const shipPaidMarked = DB.getSalePaidSplit(sale).paidShip;
+    const paidFabric = Math.min(paidSoFar - shipPaidMarked, fabricTotal);
     const remainFabric = round2(Math.max(fabricTotal - paidFabric, 0));
-    const remainShip = round2(Math.max(shipFee - Math.max(paidSoFar - paidFabric, 0), 0));
+    const remainShip = round2(Math.max(shipFee - shipPaidMarked - Math.max(paidSoFar - shipPaidMarked - paidFabric, 0), 0));
     const fabricBox = sumBox("ค่าผ้า (ค้าง)");
     const shipBox = sumBox("ค่าส่ง (ค้าง)");
     const oweBox = sumBox("ยอดค้างชำระรวม");
@@ -5250,6 +5267,18 @@ if (typeof module !== "undefined") {
     methodSelect.addEventListener("change", updatePaySummary);
     updatePaySummary();
 
+    // รับเฉพาะค่าส่ง: ติ๊กแล้วใส่ยอดค่าส่งที่ค้างให้ และจำไว้ว่ายอดนี้เป็นค่าส่ง
+    const shipOnlyChk = el("input", { type: "checkbox" });
+    shipOnlyChk.addEventListener("change", () => {
+      if (shipOnlyChk.checked) {
+        amountInput.value = remainShip;
+        amountInput.dispatchEvent(new Event("input"));
+      }
+    });
+    const shipOnlyRow =
+      shipFee > 0 && remainShip > 0.004
+        ? el("label", { class: "chk-label", style: { display: "block", margin: "4px 0 8px" } }, shipOnlyChk, ` ลูกค้าจ่ายเฉพาะค่าส่ง (${money(remainShip)} บาท)`)
+        : null;
     const form = el(
       "div",
       { class: "form-panel" },
@@ -5263,6 +5292,7 @@ if (typeof module !== "undefined") {
       ),
       summaryGrid,
       formField("จำนวนเงินที่รับชำระ", amountInput),
+      shipOnlyRow,
       formField("ชำระโดย", methodSelect),
       accountSplitRow,
       checkFieldsRow,
@@ -5312,6 +5342,7 @@ if (typeof module !== "undefined") {
             if (accountSplits.length === 1) rememberCustomerAccount(cust, String(accountSplits[0].account_id));
           }
           DB.paySale(saleId, amt, method, accountSplits);
+          if (shipOnlyChk.checked) DB.addShippingPaid(saleId, Math.min(amt, remainShip));
           closeModal();
           refresh();
         },
@@ -6816,8 +6847,10 @@ if (typeof module !== "undefined") {
     if (sale.paid) lines.push(`${L.paid.padEnd(24)}${money(sale.paid).padStart(14)}`);
     // รับเงินมาบางส่วน: บอกยอดคงเหลือที่ยังต้องจ่ายต่อจากบิลนี้
     const remainAfterPaid = Math.round(((sale.total || 0) - (sale.paid || 0)) * 100) / 100;
+    const paidSplitR = DB.getSalePaidSplit(sale);
+    if (paidSplitR.paidShip > 0) lines.push(isEn ? `  (shipping fee paid ${money(paidSplitR.paidShip)})` : `  (จ่ายค่าส่งแล้ว ${money(paidSplitR.paidShip)})`);
     if (sale.paid > 0 && remainAfterPaid > 0.004) {
-      lines.push(`${(isEn ? "Balance due" : "ยอดคงเหลือ").padEnd(24)}${money(remainAfterPaid).padStart(14)}`);
+      lines.push(`${(isEn ? "Balance due" : paidSplitR.paidShip > 0 && paidSplitR.paidFabric <= 0.004 ? "ยอดคงเหลือ (ค่าผ้า)" : "ยอดคงเหลือ").padEnd(24)}${money(remainAfterPaid).padStart(14)}`);
     }
     if (sale.change_amt) lines.push(`${L.change.padEnd(24)}${money(sale.change_amt).padStart(14)}`);
     if (sale.payment_method === "โอนเงิน" && (sale.bank_name || sale.bank_account_name)) {
@@ -7728,8 +7761,10 @@ if (typeof module !== "undefined") {
       const lineAmt = (s.total || 0) - shipAmt;
       // บิลที่จ่ายมาแล้วบางส่วน: หักยอดที่จ่ายแล้วจากค่าผ้าก่อน ถ้าเกินค่าผ้าค่อยหักจากค่าส่ง
       const paid = Math.min(Math.max(Number(s.paid) || 0, 0), s.total || 0);
-      const paidLine = Math.min(paid, lineAmt);
-      const paidShip = Math.min(Math.max(paid - paidLine, 0), shipAmt);
+      // ถ้าเคยรับเฉพาะค่าส่งไว้ ส่วนนั้นหักจากค่าส่งก่อน (บิลแว็ดที่แยกค่าส่ง) / บิลไม่แยกค่าส่ง นับรวมในยอดบิล
+      const markedShip = isVatShip ? Math.min(DB.getSalePaidSplit(s).paidShip, shipAmt) : 0;
+      const paidLine = Math.min(paid - markedShip, lineAmt);
+      const paidShip = Math.min(markedShip + Math.max(paid - markedShip - paidLine, 0), shipAmt);
       return { sale: s, lineAmt, shipAmt, paidLine, paidShip, remainLine: Math.round((lineAmt - paidLine) * 100) / 100 };
     });
     const grandTotal = rowsData.reduce((sum, r) => sum + r.lineAmt, 0);
