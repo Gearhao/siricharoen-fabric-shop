@@ -7887,9 +7887,13 @@ if (typeof module !== "undefined") {
       const markedShip = isVatShip ? Math.min(DB.getSalePaidSplit(s).paidShip, shipAmt) : 0;
       const paidLine = Math.min(paid - markedShip, lineAmt);
       const paidShip = Math.min(markedShip + Math.max(paid - markedShip - paidLine, 0), shipAmt);
-      return { sale: s, lineAmt, shipAmt, paidLine, paidShip, remainLine: Math.round((lineAmt - paidLine) * 100) / 100 };
+      // บิลธรรมดา (ไม่แยกค่าส่งไปโอนอีกบัญชี): ยังรวมค่าส่งในยอดบิล แต่โชว์แยกให้เห็นว่าเป็นค่าผ้าเท่าไหร่ ค่าส่งเท่าไหร่
+      const nvShip = !isVatShip ? Number(s.shipping_fee) || 0 : 0;
+      return { sale: s, lineAmt, shipAmt, nvShip, paidLine, paidShip, remainLine: Math.round((lineAmt - paidLine) * 100) / 100 };
     });
     const grandTotal = rowsData.reduce((sum, r) => sum + r.lineAmt, 0);
+    const nvShipTotal = Math.round(rowsData.reduce((sum, r) => sum + r.nvShip, 0) * 100) / 100;
+    const nvGoodsTotal = Math.round((grandTotal - nvShipTotal) * 100) / 100;
     const shippingTotal = rowsData.reduce((sum, r) => sum + r.shipAmt, 0);
     const paidLineTotal = Math.round(rowsData.reduce((sum, r) => sum + r.paidLine, 0) * 100) / 100;
     const paidShipTotal = Math.round(rowsData.reduce((sum, r) => sum + r.paidShip, 0) * 100) / 100;
@@ -7910,11 +7914,16 @@ if (typeof module !== "undefined") {
     lines.push(`ลูกค้า: ${custName}`);
     if (custAddress) lines.push(`ที่อยู่: ${custAddress}`);
     lines.push("-".repeat(40));
-    rowsData.forEach(({ sale: s, lineAmt, paidLine, remainLine }) => {
-      lines.push(`${String(s.sale_no).padEnd(18)}${fmtDate(s.date).padStart(12)}${money(lineAmt).padStart(12)}`);
+    rowsData.forEach(({ sale: s, lineAmt, nvShip, paidLine, remainLine }) => {
+      lines.push(`${String(s.sale_no).padEnd(18)}${fmtDate(s.date).padStart(12)}${money(lineAmt - nvShip).padStart(12)}`);
+      if (nvShip > 0) lines.push(`   ค่าส่ง ${money(nvShip)}`);
       if (paidLine > 0.004) lines.push(remainLine > 0.004 ? `   ชำระแล้ว ${money(paidLine)} คงค้าง ${money(remainLine)}` : `   ชำระครบแล้ว คงค้าง ${money(0)}`);
     });
     lines.push("-".repeat(40));
+    if (nvShipTotal > 0) {
+      lines.push(`${"รวมค่าผ้า".padEnd(24)}${money(nvGoodsTotal).padStart(14)}`);
+      lines.push(`${"รวมค่าส่ง".padEnd(24)}${money(nvShipTotal).padStart(14)}`);
+    }
     if (hasPaid) {
       lines.push(`${"รวมยอดบิล".padEnd(24)}${money(grandTotal).padStart(14)}`);
       lines.push(`${"หัก ชำระแล้ว".padEnd(24)}${("-" + money(paidLineTotal)).padStart(14)}`);
@@ -7948,17 +7957,28 @@ if (typeof module !== "undefined") {
     const textForCopy = linesNoSign.join("\n");
 
     const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const shipSubRow = (nvShip) =>
+      nvShip > 0
+        ? `<tr style="border-bottom:1px solid #ddd;"><td colspan="2" style="padding:0 4px 5px 14px;color:#555;">ค่าส่ง</td><td style="padding:0 4px 5px;text-align:right;color:#555;">${money(nvShip)}</td></tr>`
+        : "";
     const rows = rowsData
       .map(
-        ({ sale: s, lineAmt, paidLine, remainLine }) =>
-          paidLine > 0.004
+        ({ sale: s, lineAmt, nvShip, paidLine, remainLine }) =>
+          (nvShip > 0
+            ? `<tr><td style="padding:5px 4px;">${esc(s.sale_no)}</td><td style="padding:5px 4px;">${esc(fmtDate(s.date))}</td><td style="padding:5px 4px;text-align:right;">${money(lineAmt - nvShip)}</td></tr>` +
+              shipSubRow(nvShip) +
+              (paidLine > 0.004
+                ? `<tr style="border-bottom:1px solid #ddd;background:#f3f3f3;"><td colspan="2" style="padding:2px 4px 5px 14px;color:#555;">${remainLine > 0.004 ? `ชำระแล้ว ${money(paidLine)} · คงค้าง` : "ชำระครบแล้ว"}</td><td style="padding:2px 4px 5px;text-align:right;">${money(remainLine)}</td></tr>`
+                : "")
+            : null) ||
+          (paidLine > 0.004
             ? `<tr style="background:#f3f3f3;"><td style="padding:5px 4px;">${esc(s.sale_no)}</td><td style="padding:5px 4px;">${esc(
                 fmtDate(s.date)
               )}</td><td style="padding:5px 4px;text-align:right;">${money(lineAmt)}</td></tr>` +
               `<tr style="border-bottom:1px solid #ddd;background:#f3f3f3;"><td colspan="2" style="padding:2px 4px 5px 14px;color:#555;">${remainLine > 0.004 ? `ชำระแล้ว ${money(paidLine)} · คงค้าง` : "ชำระครบแล้ว"}</td><td style="padding:2px 4px 5px;text-align:right;">${money(remainLine)}</td></tr>`
             : `<tr style="border-bottom:1px solid #ddd;"><td style="padding:5px 4px;">${esc(s.sale_no)}</td><td style="padding:5px 4px;">${esc(
                 fmtDate(s.date)
-              )}</td><td style="padding:5px 4px;text-align:right;">${money(lineAmt)}</td></tr>`
+              )}</td><td style="padding:5px 4px;text-align:right;">${money(lineAmt)}</td></tr>`)
       )
       .join("");
     const taxIdLine = shop.tax_id
@@ -8013,6 +8033,11 @@ if (typeof module !== "undefined") {
           ${rows}
         </table>
         <table style="width:100%;font-size:12px;border-collapse:collapse;margin-bottom:16px;">
+          ${
+            nvShipTotal > 0
+              ? `<tr style="border-top:1px solid #000;"><td style="padding:6px 0 2px;color:#555;">รวมค่าผ้า</td><td style="padding:6px 0 2px;text-align:right;">${money(nvGoodsTotal)}</td></tr><tr><td style="padding:2px 0;color:#555;">รวมค่าส่ง</td><td style="padding:2px 0;text-align:right;">${money(nvShipTotal)}</td></tr>`
+              : ""
+          }
           ${
             hasPaid
               ? `<tr style="border-top:1px solid #000;"><td style="padding:6px 0 2px;">รวมยอดบิล</td><td style="padding:6px 0 2px;text-align:right;">${money(grandTotal)}</td></tr>` +
