@@ -3829,6 +3829,16 @@ if (typeof module !== "undefined") {
   let posHistoryDate = "";
   let posHistoryDateTo = "";
   let posHistoryShowAll = true;
+  // ปุ่มกรองบิลครบกำหนดบนหน้าประวัติการขาย: "" = ทั้งหมด, "overdue" = เลยกำหนด, "today" = ครบวันนี้, "soon" = ใกล้ครบ (7 วัน)
+  let posHistoryDueFilter = "";
+  function saleDueBucket(s) {
+    if (s.status === "ชำระแล้ว" || !s.due_date || (s.total || 0) - (s.paid || 0) <= 0.004) return null;
+    const d = Math.round((new Date(DB.todayStr() + "T00:00:00") - new Date(String(s.due_date).slice(0, 10) + "T00:00:00")) / 864e5);
+    if (d > 0) return "overdue";
+    if (d === 0) return "today";
+    if (d >= -7) return "soon";
+    return null;
+  }
   // แท็บย่อยหน้าขายสินค้า: "new" = ฟอร์มออกบิลใหม่/แก้ไขบิล, "history" = ประวัติการขาย (แยกกันไม่ต้องเลื่อนผ่านฟอร์มยาวๆ)
   let posSubTab = "new";
   // บิลที่ติ๊กเลือกไว้ในตารางประวัติการขาย (สำหรับทำรายการหลายบิลพร้อมกัน เช่น เปลี่ยนสถานะชำระเงิน/พิมพ์ PDF/ลบ)
@@ -4541,6 +4551,7 @@ if (typeof module !== "undefined") {
         onChange: (e) => {
           if (e.target.checked) posHistoryStatusFilter.add(st);
           else posHistoryStatusFilter.delete(st);
+          posHistoryDueFilter = "";
           chk.style.accentColor = isRed && e.target.checked ? "var(--danger)" : "";
           renderPosSalesHistory();
         },
@@ -4567,6 +4578,7 @@ if (typeof module !== "undefined") {
           historyDateToInput.value = posHistoryDate;
         }
         posHistoryShowAll = false;
+        posHistoryDueFilter = "";
         showAllChk.checked = false;
         renderPosSalesHistory();
       },
@@ -4582,6 +4594,7 @@ if (typeof module !== "undefined") {
           historyDateInput.value = posHistoryDateTo;
         }
         posHistoryShowAll = false;
+        posHistoryDueFilter = "";
         showAllChk.checked = false;
         renderPosSalesHistory();
       },
@@ -4595,6 +4608,7 @@ if (typeof module !== "undefined") {
           posHistoryDate = "";
           posHistoryDateTo = "";
           posHistoryShowAll = false;
+        posHistoryDueFilter = "";
           historyDateInput.value = DB.todayStr();
           historyDateToInput.value = DB.todayStr();
           showAllChk.checked = false;
@@ -4608,6 +4622,7 @@ if (typeof module !== "undefined") {
       checked: posHistoryShowAll,
       onChange: (e) => {
         posHistoryShowAll = e.target.checked;
+        posHistoryDueFilter = "";
         renderPosSalesHistory();
       },
     });
@@ -4657,7 +4672,7 @@ if (typeof module !== "undefined") {
     refs.posHistoryBulkCountLabel = bulkCountLabel;
     const historyPanel = panel(
       "ประวัติการขาย (แก้ไขบิลย้อนหลังได้)",
-      el("div", {}, dueBoxHistory, historyToolbar, historyBulkBar, historySummary, historyTableContainer)
+      el("div", {}, historyToolbar, dueBoxHistory, historyBulkBar, historySummary, historyTableContainer)
     );
     refs.posHistoryContainer = historyPanel;
     sec.appendChild(historyPanel);
@@ -4753,7 +4768,11 @@ if (typeof module !== "undefined") {
     if (!container) return;
     clear(container);
     let sales = DB.getSales();
-    if (!posHistoryShowAll) {
+    const dueAll = DB.getSales().filter((s) => saleDueBucket(s));
+    if (posHistoryDueFilter) {
+      // กดปุ่มกรองครบกำหนดอยู่: ไม่สนช่วงวันที่/สถานะ โชว์เฉพาะบิลกลุ่มนั้นทุกวัน เรียงตามวันนัดเก่าสุดก่อน
+      sales = sales.filter((s) => saleDueBucket(s) === posHistoryDueFilter).sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
+    } else if (!posHistoryShowAll) {
       const fromDate = posHistoryDate || DB.todayStr();
       const toDate = posHistoryDateTo || DB.todayStr();
       sales = sales.filter((s) => {
@@ -4761,7 +4780,7 @@ if (typeof module !== "undefined") {
         return d >= fromDate && d <= toDate;
       });
     }
-    if (posHistoryStatusFilter.size) {
+    if (posHistoryStatusFilter.size && !posHistoryDueFilter) {
       // สถานะอื่นที่ไม่อยู่ในรายการติ๊ก (ถ้ามี) ให้นับรวมกับ "ค้างชำระ"
       sales = sales.filter((s) => {
         const st = POS_HISTORY_STATUSES.includes(s.status) ? s.status : "ค้างชำระ";
@@ -4786,8 +4805,77 @@ if (typeof module !== "undefined") {
     }
     if (refs.posHistoryDueBox) {
       clear(refs.posHistoryDueBox);
-      const dueP = buildDueReminderPanel();
-      if (dueP) refs.posHistoryDueBox.appendChild(dueP);
+      // ปุ่มกรองบิลครบกำหนด (แทนกล่องเตือนใหญ่เดิม) กดแล้วตารางด้านล่างโชว์เฉพาะบิลกลุ่มนั้น
+      if (dueAll.length) {
+        const cnt = (k) => dueAll.filter((s) => saleDueBucket(s) === k).length;
+        const chip = (key, label, n, danger) => {
+          const active = posHistoryDueFilter === key;
+          return el(
+            "button",
+            {
+              class: "btn btn-sm",
+              style: {
+                borderRadius: "999px",
+                padding: "3px 12px",
+                background: active ? "#111" : "",
+                color: active ? "#fff" : danger && n ? "var(--danger)" : "",
+                borderColor: active ? "#111" : danger && n ? "var(--danger)" : "",
+              },
+              onClick: () => {
+                posHistoryDueFilter = active ? "" : key;
+                posHistorySelectedIds.clear();
+                renderPosSalesHistory();
+              },
+            },
+            n === null ? label : `${label} ${n}`
+          );
+        };
+        const chipRow = el(
+          "div",
+          { style: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center", marginBottom: "8px" } },
+          el("span", { text: "ครบกำหนด:", style: { color: "var(--text-muted)" } }),
+          chip("", "ทั้งหมด", null, false),
+          chip("overdue", "เลยกำหนด", cnt("overdue"), true),
+          chip("today", "ครบวันนี้", cnt("today"), true),
+          chip("soon", "ใกล้ครบ (7 วัน)", cnt("soon"), false)
+        );
+        refs.posHistoryDueBox.appendChild(chipRow);
+        // ตอนกรองอยู่: แถวเล็กๆ แยกตามลูกค้า ไว้กดคัดลอกข้อความทวงถาม
+        if (posHistoryDueFilter && sales.length) {
+          const groups = {};
+          sales.forEach((s) => (groups[s.customer_id || 0] = groups[s.customer_id || 0] || []).push(s));
+          const line = el("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "8px", fontSize: "13px" } });
+          Object.entries(groups).forEach(([cid, bills]) => {
+            const c = Number(cid) ? DB.getCustomer(Number(cid)) : null;
+            const name = c ? c.name : "ลูกค้าทั่วไป";
+            const sum = bills.reduce((x, s) => x + Math.max((s.total || 0) - (s.paid || 0), 0), 0);
+            const txt = [`เรียน ${name}`, "ขออนุญาตแจ้งยอดค้างชำระที่ถึงกำหนดค่ะ/ครับ", ""];
+            bills.forEach((s) =>
+              txt.push(`- บิล ${s.sale_no} (${fmtDate(s.date).slice(0, 10)}) ยอดค้าง ${money(Math.max((s.total || 0) - (s.paid || 0), 0))} บาท ครบกำหนด ${fmtDate(s.due_date).slice(0, 10)}`)
+            );
+            txt.push("", `รวมทั้งสิ้น ${money(sum)} บาท`, "", "รบกวนชำระภายในวันครบกำหนด หากชำระแล้วขออภัยมา ณ ที่นี้ ขอบคุณค่ะ/ครับ");
+            const btn = el(
+              "button",
+              {
+                class: "btn btn-sm",
+                title: "คัดลอกข้อความทวงถามของลูกค้ารายนี้",
+                onClick: () =>
+                  copyTextToClipboard(txt.join("\n"))
+                    .then(() => {
+                      btn.textContent = "คัดลอกแล้ว ✓";
+                      setTimeout(() => (btn.textContent = `${name} · ${money(sum)} · คัดลอกทวงถาม`), 1500);
+                    })
+                    .catch(() => global.alert("คัดลอกไม่สำเร็จ กรุณาลองใหม่")),
+              },
+              `${name} · ${money(sum)} · คัดลอกทวงถาม`
+            );
+            line.appendChild(btn);
+          });
+          refs.posHistoryDueBox.appendChild(line);
+        }
+      } else if (posHistoryDueFilter) {
+        posHistoryDueFilter = "";
+      }
     }
     if (refs.posHistorySummary) {
       const totalAmount = sales.reduce((sum, s) => sum + s.total, 0);
