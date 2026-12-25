@@ -4278,7 +4278,8 @@ if (typeof module !== "undefined") {
     }
 
     // -------------------------------------------------- เตือนลูกค้าค้างชำระถึงกำหนด (ตามวันครบกำหนดชำระที่ใส่ในบิล)
-    const dueReminderPanel = buildDueReminderPanel();
+    // กล่องเตือนลูกค้าค้างชำระถึงกำหนด ย้ายไปโชว์ที่หน้าประวัติการขายอย่างเดียว
+    const dueReminderPanel = null;
 
     sec.appendChild(
       el("div", { class: "section-inner" }, buildIncomingLimitBox(Number(today.slice(0, 4)), true), dueReminderPanel, checkReminderPanel, statsRow, rangeRow, grid)
