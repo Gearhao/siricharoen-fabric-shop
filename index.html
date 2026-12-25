@@ -4013,6 +4013,89 @@ if (typeof module !== "undefined") {
   // =============================================================== หน้าหลัก
   let dashboardRangeFrom = "";
   let dashboardRangeTo = "";
+  // กล่องเตือนลูกค้าค้างชำระถึงกำหนด (ใช้ทั้งหน้าหลักและหน้าประวัติการขาย)
+  function buildDueReminderPanel() {
+    const today = DB.todayStr();
+    let dueReminderPanel = null;
+      const addDays = (d, n) => {
+        const dt = new Date(d + "T00:00:00");
+        dt.setDate(dt.getDate() + n);
+        return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+      };
+      const soon = addDays(today, 7);
+      const dayDiff = (a, b) => Math.round((new Date(a + "T00:00:00") - new Date(b + "T00:00:00")) / 864e5);
+      const dueBills = DB.getSales()
+        .filter((s) => s.status !== "ชำระแล้ว" && s.due_date && (s.total || 0) - (s.paid || 0) > 0.004 && s.due_date <= soon)
+        .map((s) => ({ s, remain: Math.round(((s.total || 0) - (s.paid || 0)) * 100) / 100, late: dayDiff(today, s.due_date) }));
+      if (dueBills.length) {
+        const groups = {};
+        dueBills.forEach((b) => {
+          const k = b.s.customer_id || 0;
+          (groups[k] = groups[k] || []).push(b);
+        });
+        const custRows = Object.entries(groups)
+          .map(([cid, bills]) => ({ cid: Number(cid), bills: bills.sort((a, b) => b.late - a.late), maxLate: Math.max(...bills.map((b) => b.late)), sum: bills.reduce((x, b) => x + b.remain, 0) }))
+          .sort((a, b) => b.maxLate - a.maxLate);
+        const anyOverdue = custRows.some((r) => r.maxLate > 0);
+        const reminderText = (r, custName) => {
+          const lines = [`เรียน ${custName}`, "ขออนุญาตแจ้งยอดค้างชำระที่ถึงกำหนดค่ะ/ครับ", ""];
+          r.bills.forEach((b) =>
+            lines.push(`- บิล ${b.s.sale_no} (${fmtDate(b.s.date).slice(0, 10)}) ยอดค้าง ${money(b.remain)} บาท ครบกำหนด ${fmtDate(b.s.due_date).slice(0, 10)}`)
+          );
+          lines.push("", `รวมทั้งสิ้น ${money(r.sum)} บาท`, "", "รบกวนชำระภายในวันครบกำหนด หากชำระแล้วขออภัยมา ณ ที่นี้ ขอบคุณค่ะ/ครับ");
+          return lines.join("\n");
+        };
+        const rows = custRows.map((r) => {
+          const c = r.cid ? DB.getCustomer(r.cid) : null;
+          const name = c ? c.name : "ลูกค้าทั่วไป";
+          const lateTxt = r.maxLate > 0 ? `เลยกำหนด ${r.maxLate} วัน` : r.maxLate === 0 ? "ครบกำหนดวันนี้" : `อีก ${-r.maxLate} วันครบกำหนด`;
+          const copyBtn = el(
+            "button",
+            {
+              class: "btn btn-sm",
+              onClick: () => {
+                copyTextToClipboard(reminderText(r, name))
+                  .then(() => {
+                    copyBtn.textContent = "คัดลอกแล้ว ✓";
+                    setTimeout(() => (copyBtn.textContent = "คัดลอกข้อความทวงถาม"), 1500);
+                  })
+                  .catch(() => global.alert("คัดลอกไม่สำเร็จ กรุณาลองใหม่"));
+              },
+            },
+            "คัดลอกข้อความทวงถาม"
+          );
+          return el(
+            "tr",
+            {},
+            el("td", { text: name }),
+            el("td", { text: r.bills.map((b) => b.s.sale_no).join(", "), style: { fontSize: "12px" } }),
+            el("td", { text: `${money(r.sum)} บาท` }),
+            el("td", { text: lateTxt, style: r.maxLate >= 0 ? { color: "var(--danger)", fontWeight: "600" } : { color: "#b26a00", fontWeight: "600" } }),
+            el(
+              "td",
+              { class: "actions-cell" },
+              r.cid ? el("button", { class: "btn btn-sm", onClick: () => openCustomerHistoryModal(r.cid) }, "ดูบิล") : null,
+              copyBtn
+            )
+          );
+        });
+        dueReminderPanel = el(
+          "div",
+          { class: "panel", style: { border: `2px solid ${anyOverdue ? "var(--danger)" : "#f0ad4e"}`, marginBottom: "16px" } },
+          el("h3", { text: `⏰ ลูกค้าค้างชำระถึงกำหนด (${custRows.length} ราย)`, style: { margin: "0 0 8px", color: anyOverdue ? "var(--danger)" : "inherit" } }),
+          el(
+            "table",
+            { class: "data-table" },
+            el("thead", {}, el("tr", {}, el("th", { text: "ลูกค้า" }), el("th", { text: "บิล" }), el("th", { text: "ยอดค้าง" }), el("th", { text: "กำหนด" }), el("th", { text: "จัดการ" }))),
+            el("tbody", {}, ...rows)
+          ),
+          el("div", { text: "แสดงบิลที่เลยกำหนดแล้ว และบิลที่จะครบกำหนดใน 7 วัน (ตามวันครบกำหนดชำระที่ใส่ในบิล)", style: { fontSize: "12px", color: "#888", marginTop: "6px" } })
+        );
+      }
+    
+    return dueReminderPanel;
+  }
+
   function renderDashboard() {
     const sec = sections.dashboard;
     clear(sec);
@@ -4195,84 +4278,7 @@ if (typeof module !== "undefined") {
     }
 
     // -------------------------------------------------- เตือนลูกค้าค้างชำระถึงกำหนด (ตามวันครบกำหนดชำระที่ใส่ในบิล)
-    let dueReminderPanel = null;
-    {
-      const addDays = (d, n) => {
-        const dt = new Date(d + "T00:00:00");
-        dt.setDate(dt.getDate() + n);
-        return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-      };
-      const soon = addDays(today, 7);
-      const dayDiff = (a, b) => Math.round((new Date(a + "T00:00:00") - new Date(b + "T00:00:00")) / 864e5);
-      const dueBills = DB.getSales()
-        .filter((s) => s.status !== "ชำระแล้ว" && s.due_date && (s.total || 0) - (s.paid || 0) > 0.004 && s.due_date <= soon)
-        .map((s) => ({ s, remain: Math.round(((s.total || 0) - (s.paid || 0)) * 100) / 100, late: dayDiff(today, s.due_date) }));
-      if (dueBills.length) {
-        const groups = {};
-        dueBills.forEach((b) => {
-          const k = b.s.customer_id || 0;
-          (groups[k] = groups[k] || []).push(b);
-        });
-        const custRows = Object.entries(groups)
-          .map(([cid, bills]) => ({ cid: Number(cid), bills: bills.sort((a, b) => b.late - a.late), maxLate: Math.max(...bills.map((b) => b.late)), sum: bills.reduce((x, b) => x + b.remain, 0) }))
-          .sort((a, b) => b.maxLate - a.maxLate);
-        const anyOverdue = custRows.some((r) => r.maxLate > 0);
-        const reminderText = (r, custName) => {
-          const lines = [`เรียน ${custName}`, "ขออนุญาตแจ้งยอดค้างชำระที่ถึงกำหนดค่ะ/ครับ", ""];
-          r.bills.forEach((b) =>
-            lines.push(`- บิล ${b.s.sale_no} (${fmtDate(b.s.date).slice(0, 10)}) ยอดค้าง ${money(b.remain)} บาท ครบกำหนด ${fmtDate(b.s.due_date).slice(0, 10)}`)
-          );
-          lines.push("", `รวมทั้งสิ้น ${money(r.sum)} บาท`, "", "รบกวนชำระภายในวันครบกำหนด หากชำระแล้วขออภัยมา ณ ที่นี้ ขอบคุณค่ะ/ครับ");
-          return lines.join("\n");
-        };
-        const rows = custRows.map((r) => {
-          const c = r.cid ? DB.getCustomer(r.cid) : null;
-          const name = c ? c.name : "ลูกค้าทั่วไป";
-          const lateTxt = r.maxLate > 0 ? `เลยกำหนด ${r.maxLate} วัน` : r.maxLate === 0 ? "ครบกำหนดวันนี้" : `อีก ${-r.maxLate} วันครบกำหนด`;
-          const copyBtn = el(
-            "button",
-            {
-              class: "btn btn-sm",
-              onClick: () => {
-                copyTextToClipboard(reminderText(r, name))
-                  .then(() => {
-                    copyBtn.textContent = "คัดลอกแล้ว ✓";
-                    setTimeout(() => (copyBtn.textContent = "คัดลอกข้อความทวงถาม"), 1500);
-                  })
-                  .catch(() => global.alert("คัดลอกไม่สำเร็จ กรุณาลองใหม่"));
-              },
-            },
-            "คัดลอกข้อความทวงถาม"
-          );
-          return el(
-            "tr",
-            {},
-            el("td", { text: name }),
-            el("td", { text: r.bills.map((b) => b.s.sale_no).join(", "), style: { fontSize: "12px" } }),
-            el("td", { text: `${money(r.sum)} บาท` }),
-            el("td", { text: lateTxt, style: r.maxLate >= 0 ? { color: "var(--danger)", fontWeight: "600" } : { color: "#b26a00", fontWeight: "600" } }),
-            el(
-              "td",
-              { class: "actions-cell" },
-              r.cid ? el("button", { class: "btn btn-sm", onClick: () => openCustomerHistoryModal(r.cid) }, "ดูบิล") : null,
-              copyBtn
-            )
-          );
-        });
-        dueReminderPanel = el(
-          "div",
-          { class: "panel", style: { border: `2px solid ${anyOverdue ? "var(--danger)" : "#f0ad4e"}`, marginBottom: "16px" } },
-          el("h3", { text: `⏰ ลูกค้าค้างชำระถึงกำหนด (${custRows.length} ราย)`, style: { margin: "0 0 8px", color: anyOverdue ? "var(--danger)" : "inherit" } }),
-          el(
-            "table",
-            { class: "data-table" },
-            el("thead", {}, el("tr", {}, el("th", { text: "ลูกค้า" }), el("th", { text: "บิล" }), el("th", { text: "ยอดค้าง" }), el("th", { text: "กำหนด" }), el("th", { text: "จัดการ" }))),
-            el("tbody", {}, ...rows)
-          ),
-          el("div", { text: "แสดงบิลที่เลยกำหนดแล้ว และบิลที่จะครบกำหนดใน 7 วัน (ตามวันครบกำหนดชำระที่ใส่ในบิล)", style: { fontSize: "12px", color: "#888", marginTop: "6px" } })
-        );
-      }
-    }
+    const dueReminderPanel = buildDueReminderPanel();
 
     sec.appendChild(
       el("div", { class: "section-inner" }, buildIncomingLimitBox(Number(today.slice(0, 4)), true), dueReminderPanel, checkReminderPanel, statsRow, rangeRow, grid)
@@ -4619,6 +4625,9 @@ if (typeof module !== "undefined") {
     );
     const historySummary = el("div", { class: "totals-line" });
     refs.posHistorySummary = historySummary;
+    // กล่องเตือนลูกค้าค้างชำระถึงกำหนด บนหน้าประวัติการขาย
+    const dueBoxHistory = el("div", {});
+    refs.posHistoryDueBox = dueBoxHistory;
     const bulkCountLabel = el("span", { text: "" });
     const historyBulkBar = el(
       "div",
@@ -4647,7 +4656,7 @@ if (typeof module !== "undefined") {
     refs.posHistoryBulkCountLabel = bulkCountLabel;
     const historyPanel = panel(
       "ประวัติการขาย (แก้ไขบิลย้อนหลังได้)",
-      el("div", {}, historyToolbar, historyBulkBar, historySummary, historyTableContainer)
+      el("div", {}, dueBoxHistory, historyToolbar, historyBulkBar, historySummary, historyTableContainer)
     );
     refs.posHistoryContainer = historyPanel;
     sec.appendChild(historyPanel);
@@ -4774,6 +4783,11 @@ if (typeof module !== "undefined") {
         return hasExactNameMatch ? custName === historyQ : custName.includes(historyQ);
       });
     }
+    if (refs.posHistoryDueBox) {
+      clear(refs.posHistoryDueBox);
+      const dueP = buildDueReminderPanel();
+      if (dueP) refs.posHistoryDueBox.appendChild(dueP);
+    }
     if (refs.posHistorySummary) {
       const totalAmount = sales.reduce((sum, s) => sum + s.total, 0);
       const totalShipping = sales.reduce((sum, s) => sum + (s.shipping_fee || 0), 0);
@@ -4883,8 +4897,13 @@ if (typeof module !== "undefined") {
           : isUnpaidStatus && s.due_date
           ? `${s.status} (ครบกำหนด ${fmtDate(s.due_date)})`
           : s.status;
+      // บิลค้างที่เลยวันครบกำหนดแล้ว: บอกว่าเลยมากี่วัน
+      const overdueDays =
+        isUnpaidStatus && s.due_date && s.due_date < DB.todayStr()
+          ? Math.round((new Date(DB.todayStr() + "T00:00:00") - new Date(s.due_date.slice(0, 10) + "T00:00:00")) / 864e5)
+          : 0;
       const statusCell = el("td", {
-        text: paidLabel,
+        text: paidLabel + (overdueDays > 0 ? ` ⏰ เลยกำหนด ${overdueDays} วัน` : ""),
         style: isUnpaidStatus ? { color: "var(--danger)", fontWeight: "600" } : {},
       });
       const totalCell = s.shipping_fee
