@@ -8037,9 +8037,8 @@ if (typeof module !== "undefined") {
 
   function openBillingStatementModal(cust, sales, existing) {
     const shop = DB.getShopInfo();
-    const defaultDue = new Date();
-    defaultDue.setDate(defaultDue.getDate() + 14);
-    const initialDue = existing && existing.due_date ? existing.due_date : defaultDue.toISOString().slice(0, 10);
+    // กำหนดชำระเริ่มต้น = วันที่สร้างใบวางบิล (วันนี้) แก้ได้เอง
+    const initialDue = existing && existing.due_date ? existing.due_date : DB.todayStr();
     const dueDateInput = el("input", { type: "date", value: initialDue });
     const noteInput = textInput(existing ? existing.note || "" : "");
     noteInput.setAttribute("placeholder", "หมายเหตุ (จะพิมพ์ท้ายใบวางบิล)");
