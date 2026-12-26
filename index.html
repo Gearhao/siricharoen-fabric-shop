@@ -6917,6 +6917,9 @@ if (typeof module !== "undefined") {
   function buildReceiptDoc(sale, cust, shop, cartItems, docType, lang, payAccountLabel, showQr) {
     // docType: "delivery" (ใบส่งสินค้า) | "cash" (บิลเงินสด) | "normal" (ใบเสร็จปกติ)
     // lang: "th" (ค่าเริ่มต้น) | "en" (สำหรับลูกค้าต่างชาติ)
+    // "vatdn" = บิลแว็ดพิมพ์เป็น "ใบส่งของ" อย่างเดียว (หน้าตาเหมือนใบเสร็จแว็ด แต่หัวเอกสารเป็นใบส่งของ และไม่มีช่องผู้รับเงิน)
+    const vatDnOnly = docType === "vatdn";
+    if (vatDnOnly) docType = "normal";
     // payAccountLabel: บัญชีที่แนะนำให้ลูกค้าโอนเงิน (ไม่ผูกกับสถานะการชำระเงินจริงของบิลนี้)
     const isEn = lang === "en";
     const L = isEn
@@ -7007,7 +7010,9 @@ if (typeof module !== "undefined") {
       : docType === "cash"
       ? L.cashBill
       : showVat
-      ? L.taxInvoiceReceipt
+      ? vatDnOnly
+        ? L.taxInvoiceReceiptCopyOnly
+        : L.taxInvoiceReceipt
       : L.receipt;
     // หัวข้อในข้อความที่คัดลอก/ดาวน์โหลดส่งลูกค้า: บิล VAT ตัดคำว่า "ใบเสร็จรับเงิน" ออก เหลือแค่ "ใบส่งของ" (หัวเอกสารที่พิมพ์/PDF ยังคงเดิม)
     const copyDocTitle = showVat && !isDeliveryDoc && docType !== "cash" ? L.taxInvoiceReceiptCopyOnly : docTitle;
@@ -7075,8 +7080,10 @@ if (typeof module !== "undefined") {
     lines.push(`.....................................  ${L.deliveredBy}`);
     lines.push("");
     lines.push(`.....................................  ${L.receivedGoodsBy}`);
-    lines.push("");
-    lines.push(`.....................................  ${L.receivedPaymentBy}`);
+    if (!vatDnOnly) {
+      lines.push("");
+      lines.push(`.....................................  ${L.receivedPaymentBy}`);
+    }
     if (sale.note) {
       lines.push("");
       lines.push("-".repeat(40));
@@ -7250,7 +7257,7 @@ if (typeof module !== "undefined") {
         <div style="display:flex;justify-content:space-between;margin-top:28px;font-size:11px;text-align:center;color:#000;">
           <div style="width:30%;border-top:1px solid #000;padding-top:4px;">${L.deliveredBy}</div>
           <div style="width:30%;border-top:1px solid #000;padding-top:4px;">${L.receivedGoodsBy}</div>
-          <div style="width:30%;border-top:1px solid #000;padding-top:4px;">${L.receivedPaymentBy}</div>
+          ${vatDnOnly ? "" : `<div style="width:30%;border-top:1px solid #000;padding-top:4px;">${L.receivedPaymentBy}</div>`}
         </div>
         ${sale.note ? `<div style="text-align:left;font-size:12px;color:#111;margin-top:16px;padding-top:8px;border-top:1px dashed #999;">${L.note}: ${esc(sale.note)}</div>` : ""}
         ${qrFooterHtml}
@@ -7768,7 +7775,9 @@ if (typeof module !== "undefined") {
     const cust = custId ? DB.getCustomer(custId) : null;
     const shop = DB.getShopInfo();
     const isCredit = sale.payment_method === "เงินเชื่อ";
-    let docType = forcedDocType || (isCredit ? "delivery" : "normal");
+    const isVatSale = VAT_ENABLED || !!sale.is_vat;
+    // บิลแว็ด: ค่าเริ่มต้นพิมพ์เป็น "ใบส่งของ" อย่างเดียว เปลี่ยนเป็นใบเสร็จรับเงิน/ใบส่งของได้จากช่องเลือกเอกสาร
+    let docType = forcedDocType || (isVatSale ? "vatdn" : isCredit ? "delivery" : "normal");
     let lang = "th";
     let showQr = false;
     // บิลแว็ดที่ไม่มีค่าส่งแยก: ยอดทั้งบิลคือค่าผ้าล้วนๆ ให้ default บัญชีเป็นบัญชี หจก. นิวศิริเจริญ เสมอ (บัญชีที่ใช้รับเงินค่าผ้าของบิลแว็ดทุกกรณี เหมือนกรณีมีค่าส่งแยกที่ค่าผ้าเข้าบัญชีนี้ตายตัวอยู่แล้ว)
@@ -7828,7 +7837,7 @@ if (typeof module !== "undefined") {
     // บิล "เงินสดแต่ค้างชำระ" กดพิมพ์แล้วให้ถามอีกทีก่อนพิมพ์จริงว่าจะเอาใบเสร็จรับเงินหรือใบส่งของ (ทั้งบิลแว็ดและไม่แว็ด)
     // กันพนักงานพิมพ์ผิดแบบเพราะเผลอไม่ได้สังเกตว่าตอนเปิดพรีวิวมันเลือกแบบไหนไว้ก่อนแล้ว
     function handlePrintClick() {
-      if (sale.status !== "เงินสดแต่ค้างชำระ") {
+      if (sale.status !== "เงินสดแต่ค้างชำระ" || vatDocSelect) {
         printReceiptHtml(current.html, paperSelect.value);
         return;
       }
@@ -7905,6 +7914,24 @@ if (typeof module !== "undefined") {
     );
     paperSelect.style.width = "auto";
     langSelect.style.width = "auto";
+    // บิลแว็ด: เลือกได้ว่าจะพิมพ์เป็นใบส่งของอย่างเดียว หรือใบเสร็จรับเงิน/ใบส่งของ
+    const vatDocSelect =
+      isVatSale && (docType === "vatdn" || docType === "normal")
+        ? selectInput(
+            [
+              { value: "vatdn", label: "ใบส่งของ" },
+              { value: "normal", label: "ใบเสร็จรับเงิน/ใบส่งของ" },
+            ],
+            docType
+          )
+        : null;
+    if (vatDocSelect) {
+      vatDocSelect.style.width = "auto";
+      vatDocSelect.addEventListener("change", () => {
+        docType = vatDocSelect.value;
+        refresh();
+      });
+    }
     langSelect.addEventListener("change", () => {
       lang = langSelect.value;
       refresh();
@@ -7915,7 +7942,9 @@ if (typeof module !== "undefined") {
       el("span", { text: "ภาษาใบเสร็จ:" }),
       langSelect,
       el("span", { text: "กระดาษ:", style: { marginLeft: "12px" } }),
-      paperSelect
+      paperSelect,
+      vatDocSelect ? el("span", { text: "เอกสาร:", style: { marginLeft: "12px" } }) : null,
+      vatDocSelect
     );
     const qrCheckbox = el("input", { type: "checkbox", checked: showQr, onChange: (e) => { showQr = e.target.checked; refresh(); } });
     const qrRow = el(
